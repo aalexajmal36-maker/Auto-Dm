@@ -310,6 +310,18 @@ app.post('/api/settings/igid', auth, async (req, res) => {
   try { const i = await connectWithToken(p.token, p.expiresAt, 'facebook', id); res.json({ ok: true, username: i.username }); }
   catch (e) { res.status(400).json({ error: e.needId ? 'That ID did not work with this login. Check the number and try again.' : e.message }); }
 });
+app.get('/api/settings/accounts', auth, async (_req, res) => {
+  const i = store.settings().ig || {};
+  if (!i.token || i.mode !== 'facebook') return res.json({ accounts: [] });
+  try { res.json({ accounts: (await ig.discoverFacebook(i.token, null, true)).map(a => ({ id: a.user_id, username: a.username, pic: a.profile_picture_url || '' })), current: i.userId }); }
+  catch (e) { res.json({ accounts: [], error: e.message }); }
+});
+app.post('/api/settings/switch', auth, async (req, res) => {
+  const i = store.settings().ig || {};
+  if (!i.token) return res.status(400).json({ error: 'Not connected' });
+  try { const r = await connectWithToken(i.token, i.expiresAt, 'facebook', String(req.body.id || '')); res.json({ ok: true, username: r.username }); }
+  catch (e) { res.status(400).json({ error: e.message }); }
+});
 app.post('/api/settings/disconnect', auth, (_req, res) => { const s = store.settings(); s.ig = {}; store.settingsCol.save(s); res.json({ ok: true }); });
 app.get('/api/media', auth, async (_req, res) => {
   try { res.json(await ig.listMedia()); } catch (e) { res.status(400).json({ error: e.message, data: [] }); }

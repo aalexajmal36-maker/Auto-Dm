@@ -65,7 +65,7 @@ async function igProfile(id, t) {
   if (!p.username) throw new Error('not an Instagram account');
   return { user_id: String(p.id || id), username: p.username, name: p.name, profile_picture_url: p.profile_picture_url };
 }
-async function discoverFacebook(t, fallbackId) {
+async function discoverFacebook(t, fallbackId, all) {
   const opts = { token: t, real: true, mode: 'facebook' };
   const appTok = process.env.IG_APP_ID && process.env.IG_APP_SECRET ? `${process.env.IG_APP_ID}|${process.env.IG_APP_SECRET}` : t;
   const ids = [], notes = [];
@@ -84,6 +84,14 @@ async function discoverFacebook(t, fallbackId) {
   if (!ids.length && biz) await tryList(`/${biz}/instagram_accounts?fields=id,username`, x => x.id);
   if (fallbackId) ids.unshift(String(fallbackId));
   if (process.env.IG_USER_ID) add(process.env.IG_USER_ID);
+  if (all) {
+    // also look through every list, so the user can choose between several accounts
+    await tryList('/me/assigned_instagram_accounts?fields=id,username', x => x.id);
+    if (biz) await tryList(`/${biz}/owned_instagram_accounts?fields=id,username`, x => x.id);
+    const out = [];
+    for (const id of ids) { try { out.push(await igProfile(id, t)); } catch (e) { } }
+    return out;
+  }
   for (const id of ids) { try { return await igProfile(id, t); } catch (e) { notes.push(`${id}: ${e.message}`); } }
   const err = new Error('NO_IG_ACCOUNT');
   err.notes = notes.join(' | ');
