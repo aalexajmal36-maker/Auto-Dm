@@ -58,6 +58,22 @@ async function mediaTime(id) {
 const listMedia = () => DRY() ? Promise.resolve({ data: [] })
   : call('GET', SELF() + '/media?fields=id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp&limit=40');
 
+// All comments on a post (newest pages first), for catching up on comments the webhook missed
+async function listComments(mediaId, maxPages = 10) {
+  if (DRY()) { // tests only: DATA_DIR/fake-comments.json = { mediaId: [{ id, text, timestamp, from }] }
+    try { return JSON.parse(require('fs').readFileSync(require('path').join(process.env.DATA_DIR || 'data', 'fake-comments.json'), 'utf8'))[mediaId] || []; }
+    catch { return []; }
+  }
+  const out = [];
+  let url = `/${mediaId}/comments?fields=id,text,timestamp,username,from&limit=50`;
+  for (let i = 0; url && i < maxPages; i++) {
+    const j = await call('GET', url);
+    out.push(...(j.data || []));
+    url = j.paging && j.paging.next;
+  }
+  return out;
+}
+
 const me = t => call('GET', '/me?fields=user_id,username,name,profile_picture_url,account_type,followers_count', null, { token: t, real: true, mode: 'instagram' });
 const subscribe = t => call('POST', '/me/subscribed_apps?subscribed_fields=comments,messages,messaging_postbacks,messaging_seen', null, { token: t, real: true, mode: 'instagram' });
 
@@ -146,4 +162,4 @@ async function refreshToken(t) {
   return { token: l.access_token, expiresAt: Date.now() + (l.expires_in || 5184000) * 1000 };
 }
 
-module.exports = { mediaTime, MODE, discoverFacebook, subscribeFacebook, authUrlFacebook, exchangeCodeFacebook, call, send, sendAction, replyToComment, profile, isFollower, listMedia, me, subscribe, setIceBreakers, authUrl, exchangeCode, refreshToken, sent, DRY };
+module.exports = { listComments, mediaTime, MODE, discoverFacebook, subscribeFacebook, authUrlFacebook, exchangeCodeFacebook, call, send, sendAction, replyToComment, profile, isFollower, listMedia, me, subscribe, setIceBreakers, authUrl, exchangeCode, refreshToken, sent, DRY };

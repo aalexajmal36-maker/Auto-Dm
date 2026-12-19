@@ -300,22 +300,85 @@ async function onComment(v) {
   }
   const flow = findFlow('comment', v.text, mediaId);
   if (!flow) return;
+  await fireComment(flow, c, isNew, v, mediaId);
+}
+
+// The first message this automation sends (to tell if someone already got it some other way)
+function firstText(flow) {
+  const n = flow.nodes && flow.nodes[flow.start];
+  return n && n.type === 'message' && n.data && n.data.text ? n.data.text.trim() : '';
+}
+function alreadyGot(flow, c) {
+  const t = firstText(flow);
+  return !!t && (c.messages || []).some(m => m.dir === 'out' && (m.text || '').trim() === t);
+}
+
+async function fireComment(flow, c, isNew, v, mediaId, { catchUp } = {}) {
   const key = `${flow.id}:${mediaId}`;
   c.fired = c.fired || [];
   if (flow.trigger.oncePerUser !== false && c.fired.includes(key)) {
-    store.log('skip', `${who(c)} already got "${flow.name}" on this post`, { flowId: flow.id }); return;
+    if (!catchUp) store.log('skip', `${who(c)} already got "${flow.name}" on this post`, { flowId: flow.id });
+    return false;
   }
   c.fired.push(key); if (c.fired.length > 300) c.fired.splice(0, 100);
   store.contacts.save(c);
+  if (flow.trigger.oncePerUser !== false && alreadyGot(flow, c)) {
+    store.log('skip', `${who(c)} already has "${flow.name}" (sent before)`, { flowId: flow.id }); return false;
+  }
   if (isNew) enrich(c).catch(() => {});
 
   const replies = (flow.trigger.publicReplies || []).filter(Boolean);
-  const ctx = { commentId: v.id, reason: `comment: "${(v.text || '').slice(0, 60)}"` };
+  const ctx = { commentId: v.id, reason: `${catchUp ? 'missed ' : ''}comment: "${(v.text || '').slice(0, 60)}"` };
   await startFlow(flow, c, ctx);
   if (replies.length) {
     try { await ig.replyToComment(v.id, fill(replies[Math.floor(Math.random() * replies.length)], c)); store.bumpDaily('commentReplies'); }
     catch (e) { store.log('error', 'Public comment reply failed: ' + e.message, { flowId: flow.id }); }
   }
+  return true;
+}
+
+// ---------------- catch-up: comments the webhook missed ----------------
+// Instagram's webhook can miss comments (server asleep, automation paused at the time, Meta hiccups).
+// Every few minutes we read the comments on each live post automation and send to anyone who
+// should have got it but didn't. Instagram only allows a private reply within 7 days of the comment.
+let catching = false;
+async function catchUp({ flowId } = {}) {
+  if (catching) return { busy: true };
+  catching = true;
+  const res = { checked: 0, sent: 0, flows: 0 };
+  try {
+    if (!ig.DRY() && !(store.settings().ig || {}).token) return res;
+    const weekAgo = Date.now() - 7 * DAY + 3600e3;
+    for (const flow of store.flows.all()) {
+      const t = flow.trigger || {};
+      if (!flow.enabled || t.type !== 'comment' || !(t.mediaIds || []).length) continue;
+      if (flowId && flow.id !== flowId) continue;
+      res.flows++;
+      for (const mediaId of t.mediaIds) {
+        let comments;
+        try { comments = await ig.listComments(mediaId); }
+        catch (e) { store.log('error', `Couldn't read comments for "${flow.name}": ${e.message}`, { flowId: flow.id }); continue; }
+        for (const cm of comments.slice().reverse()) { // oldest first
+          const from = cm.from || {};
+          const fromId = from.id && String(from.id);
+          if (!fromId || fromId === ownId()) continue;
+          if (cm.timestamp && new Date(cm.timestamp).getTime() < weekAgo) continue;
+          if (!keywordHit(t, cm.text)) continue;
+          res.checked++;
+          store.once('c:' + cm.id); // so a late webhook for this comment doesn't run it again
+          const { c, isNew } = getContact(fromId, { username: from.username || cm.username });
+          try { if (await fireComment(flow, c, isNew, cm, mediaId, { catchUp: true })) res.sent++; }
+          catch (e) { store.log('error', `Catch-up send to ${who(c)} failed: ${e.message}`, { flowId: flow.id }); }
+        }
+      }
+    }
+    if (res.sent) store.log('system', `Caught up on ${res.sent} missed comment${res.sent > 1 ? 's' : ''}`);
+  } finally { catching = false; }
+  return res;
+}
+if (!ig.DRY()) {
+  setTimeout(() => catchUp().catch(() => {}), 30e3).unref();
+  setInterval(() => catchUp().catch(() => {}), 10 * 60e3).unref();
 }
 
 // ---------------- incoming: DMs, buttons, story replies ----------------
@@ -527,4 +590,4 @@ async function sendManual(c, text) {
   c.unread = 0; store.contacts.save(c);
 }
 
-module.exports = { handleWebhook, startFlow, sendBroadcast, audience, sendManual, inWindow, keywordHit, tick, bumpNodeClick, fill };
+module.exports = { catchUp, handleWebhook, startFlow, sendBroadcast, audience, sendManual, inWindow, keywordHit, tick, bumpNodeClick, fill };

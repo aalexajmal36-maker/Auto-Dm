@@ -219,6 +219,33 @@ const payloadOf = (line, kind = 'B') => { const m = line.match(new RegExp(`"(${k
   await hook({ object: 'instagram', entry: [{ id: 'OTHER', messaging: [{ sender: { id: 'u77' }, recipient: { id: 'OTHER' }, message: { mid: 'x1', text: 'hire' } }] }] }); await sleep(120);
   check('ignores events for other linked accounts', sends().length === before2 && (await req('GET', '/api/contacts/u77')).status === 404);
 
+  // ---- 9b. catch-up: comments the webhook missed ----
+  const ago = h => new Date(Date.now() - h * 3600e3).toISOString();
+  fs.writeFileSync(path.join(dataDir, 'fake-comments.json'), JSON.stringify({ cu1: [
+    { id: 'k1', text: 'Prompt', timestamp: ago(2), from: { id: 'lok', username: 'lokesh' } },        // missed → send
+    { id: 'k2', text: 'nice reel', timestamp: ago(1), from: { id: 'nn', username: 'nina' } },         // no keyword → skip
+    { id: 'k3', text: 'Prompt', timestamp: ago(24 * 9), from: { id: 'old', username: 'olduser' } },   // older than 7 days → skip
+    { id: 'k4', text: 'Prompt pls', timestamp: ago(1), from: { id: 'ME', username: 'me' } },          // own comment → skip
+  ] }));
+  const cuQ = { ...qt, posts: 'specific', mediaIds: ['cu1'] };
+  let cuf = (await req('POST', '/api/flows', { name: 'Catch', quick: cuQ, trigger: { type: 'comment', posts: 'specific', mediaIds: ['cu1'], keywords: ['Prompt'], match: 'contains' } })).body;
+  await req('PUT', '/api/flows/' + cuf.id, { enabled: true, quick: cuQ, trigger: { type: 'comment', posts: 'specific', mediaIds: ['cu1'], keywords: ['Prompt'], match: 'contains', publicReplies: ['Sent!'] }, ...qctx.Q.compile(cuQ, cuf.id) });
+  await sleep(2500);
+  check('catch-up: missed comment gets the DM when automation goes live', sends().filter(l => l.includes('"comment_id":"k1"')).length === 1);
+  check('catch-up: skips non-keyword, >7 days old and own comments', !sends().some(l => /"comment_id":"k[234]"/.test(l)));
+  check('catch-up: public reply posted on missed comment', sends().some(l => l.includes('/k1/replies')));
+  const again = (await req('POST', '/api/catchup', {})).body; await sleep(200);
+  check('catch-up: running again sends nothing twice', again.sent === 0 && sends().filter(l => l.includes('"comment_id":"k1"')).length === 1);
+  await hook(comment('k1', 'Prompt', 'lok', 'lokesh', 'cu1')); await sleep(150);
+  check('catch-up: late webhook for same comment ignored', sends().filter(l => l.includes('"comment_id":"k1"')).length === 1);
+  // someone who already got the prompt some other way (sent by hand) is not sent it again
+  fs.writeFileSync(path.join(dataDir, 'fake-comments.json'), JSON.stringify({ cu1: [{ id: 'k5', text: 'Prompt', timestamp: ago(1), from: { id: 'u_manual', username: 'manual' } }] }));
+  await hook(dm('dm_m', 'u_manual', { text: 'hi' })); await sleep(100);
+  await req('POST', '/api/contacts/u_manual/send', { text: cuQ.final.text });
+  await hook({ object: 'instagram', entry: [{ messaging: [{ sender: { id: 'ME' }, recipient: { id: 'u_manual' }, message: { mid: 'echo_m', text: cuQ.final.text, is_echo: true } }] }] }); await sleep(100);
+  await req('POST', '/api/catchup', {}); await sleep(200);
+  check('catch-up: person who already has the prompt is skipped', !sends().some(l => l.includes('"comment_id":"k5"')));
+
   // ---- 10. dashboard, CSV, echo, signature ----
   const ov = (await req('GET', '/api/overview')).body;
   check('dashboard numbers', ov.totals.contacts >= 6 && ov.totals.sent14 > 10 && ov.totals.leads14 >= 3 && ov.totals.clicks14 >= 1);

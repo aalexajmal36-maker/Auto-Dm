@@ -153,12 +153,15 @@ function cleanFlow(b, old = {}) {
 }
 app.get('/api/flows', auth, (_req, res) => res.json(store.flows.all().sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))));
 app.get('/api/flows/:id', auth, (req, res) => { const f = store.flows.get(req.params.id); f ? res.json(f) : res.sendStatus(404); });
-app.post('/api/flows', auth, (req, res) => res.json(store.flows.save({ id: store.newId(), createdAt: new Date().toISOString(), stats: {}, ...cleanFlow(req.body) })));
+// When a post automation goes live, also send to people who already commented (within Instagram's 7-day limit)
+const catchUpSoon = f => { if (f && f.enabled && f.trigger && f.trigger.type === 'comment' && (f.trigger.mediaIds || []).length) setTimeout(() => engine.catchUp({ flowId: f.id }).catch(() => {}), 1500); return f; };
+app.post('/api/flows', auth, (req, res) => res.json(catchUpSoon(store.flows.save({ id: store.newId(), createdAt: new Date().toISOString(), stats: {}, ...cleanFlow(req.body) }))));
 app.put('/api/flows/:id', auth, (req, res) => {
   const old = store.flows.get(req.params.id);
   if (!old) return res.sendStatus(404);
-  res.json(store.flows.save(cleanFlow(req.body, old)));
+  res.json(catchUpSoon(store.flows.save(cleanFlow(req.body, old))));
 });
+app.post('/api/catchup', auth, async (req, res) => res.json(await engine.catchUp({ flowId: req.body && req.body.flowId })));
 app.post('/api/flows/:id/duplicate', auth, (req, res) => {
   const old = store.flows.get(req.params.id);
   if (!old) return res.sendStatus(404);
