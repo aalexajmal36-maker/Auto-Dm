@@ -136,6 +136,7 @@ Pages.dashboard = async (el) => {
   const ctr = t.sent14 ? Math.round((t.clicks14 / t.sent14) * 100) : 0;
   el.innerHTML = `<div class="page">
     <div class="ph"><div><h1>Dashboard</h1><p>Last 14 days on Instagram</p></div><a class="btn primary" href="#/automations?new=1">+ New automation</a></div>
+    ${d.connected.storage && !d.connected.storage.mongo ? `<div class="banner err"><span style="font-size:20px">💾</span><div class="grow"><b>Your data isn't being saved permanently.</b><div class="small">${esc(d.connected.storage.error || 'Add MONGODB_URI in Render so FlowDM remembers everything after restarts.')}</div></div></div>` : ''}
     ${!d.connected.connected ? `<div class="banner warn"><span style="font-size:20px">🔌</span><div class="grow"><b>Connect your Instagram to go live.</b><div class="small">Your automations won't run until your account is connected.</div></div><a class="btn primary" href="#/settings">Connect</a></div>` : ''}
     ${d.connected.dryRun ? `<div class="banner info"><span>🧪</span><div class="grow small"><b>Test mode is on.</b> Messages are logged, not really sent. Remove DRY_RUN in your hosting settings to go live.</div></div>` : ''}
     ${t.needsHuman ? `<div class="banner ok"><span style="font-size:20px">🙋</span><div class="grow"><b>${t.needsHuman} ${t.needsHuman === 1 ? 'person wants' : 'people want'} to talk to you.</b></div><a class="btn" href="#/chat?filter=human">Open chats</a></div>` : ''}

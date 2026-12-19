@@ -79,7 +79,7 @@ function setSession(req, res) {
 }
 function auth(req, res, next) { if (loggedIn(req)) return next(); res.status(401).json({ error: 'Please log in' }); }
 
-app.get('/api/auth/status', (req, res) => res.json({ needsSetup: needsSetup(), loggedIn: loggedIn(req) }));
+app.get('/api/auth/status', (req, res) => res.json({ needsSetup: needsSetup(), loggedIn: loggedIn(req), storage: store.storageStatus() }));
 app.post('/api/auth/setup', (req, res) => {
   if (!needsSetup()) return res.status(400).json({ error: 'Already set up' });
   const pw = String(req.body.password || '');
@@ -236,7 +236,7 @@ app.post('/api/broadcasts', auth, (req, res) => {
 // ===================== Settings & Instagram connection =====================
 function connection() {
   const i = store.settings().ig || {};
-  return { connected: Boolean(i.token || process.env.IG_ACCESS_TOKEN), username: i.username || '', pic: i.pic || '', userId: i.userId || process.env.IG_USER_ID || '', expiresAt: i.expiresAt || null, oauthReady: Boolean(process.env.IG_APP_ID && process.env.IG_APP_SECRET), dryRun: ig.DRY() };
+  return { storage: store.storageStatus(), connected: Boolean(i.token || process.env.IG_ACCESS_TOKEN), username: i.username || '', pic: i.pic || '', userId: i.userId || process.env.IG_USER_ID || '', expiresAt: i.expiresAt || null, oauthReady: Boolean(process.env.IG_APP_ID && process.env.IG_APP_SECRET), dryRun: ig.DRY() };
 }
 app.get('/api/settings', auth, (req, res) => {
   const s = store.settings();

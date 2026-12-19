@@ -64,16 +64,35 @@ function flushAll() {
   return flushing;
 }
 
+let storageError = '';
+function mongoUri() {
+  let uri = (process.env.MONGODB_URI || '').trim();
+  const pw = (process.env.MONGODB_PASSWORD || '').trim();
+  // The password can be its own setting, so nobody has to edit the middle of the link
+  if (pw) uri = uri.replace(/<db_password>|<password>|PASSWORD/, encodeURIComponent(pw));
+  return uri;
+}
 async function init() {
-  if (process.env.MONGODB_URI) {
-    const { MongoClient } = require('mongodb');
-    const client = new MongoClient(process.env.MONGODB_URI);
-    await client.connect();
-    mongoDb = client.db(process.env.MONGODB_DB || 'flowdm');
-    console.log('Storage: MongoDB');
-  } else {
+  const uri = mongoUri();
+  if (uri && /<db_password>|<password>/.test(uri)) {
+    storageError = 'The MongoDB link still says <db_password>. Add your database password as MONGODB_PASSWORD in Render.';
+  } else if (uri) {
+    try {
+      const { MongoClient } = require('mongodb');
+      const client = new MongoClient(uri, { serverSelectionTimeoutMS: 10000 });
+      await client.connect();
+      mongoDb = client.db(process.env.MONGODB_DB || 'flowdm');
+      console.log('Storage: MongoDB');
+    } catch (e) {
+      mongoDb = null;
+      storageError = /auth/i.test(e.message)
+        ? 'MongoDB said the password is wrong. Check MONGODB_PASSWORD in Render matches the database user password.'
+        : 'Could not reach MongoDB: ' + e.message;
+    }
+  }
+  if (!mongoDb) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
-    console.log('Storage: files in ' + DATA_DIR);
+    console.log('Storage: files in ' + DATA_DIR + (storageError ? ' — ' + storageError : ''));
   }
   for (const n of ['settings', 'flows', 'contacts', 'jobs', 'logs', 'daily', 'broadcasts']) {
     collections[n] = new Collection(n);
@@ -123,6 +142,7 @@ function once(key) {
 }
 
 module.exports = {
+  storageStatus: () => ({ mongo: Boolean(mongoDb), error: storageError, configured: Boolean(process.env.MONGODB_URI) }),
   init, flushAll, newId, log, bumpDaily, once, settings,
   get flows() { return collections.flows; },
   get contacts() { return collections.contacts; },
