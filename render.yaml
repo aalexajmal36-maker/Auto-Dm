@@ -15,5 +15,7 @@ services:
         sync: false
       - key: IG_APP_SECRET
         sync: false
+      - key: IG_CONFIG_ID
+        sync: false
       - key: NODE_VERSION
         value: "20"

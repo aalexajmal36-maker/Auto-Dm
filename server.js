@@ -273,12 +273,16 @@ app.post('/api/settings/icebreakers', auth, async (req, res) => {
   try { await ig.setIceBreakers(items); res.json({ ok: true }); }
   catch (e) { res.status(400).json({ error: 'Saved, but Instagram said: ' + e.message }); }
 });
-async function connectWithToken(token, expiresAt) {
-  const m = await ig.me(token);
+async function connectWithToken(token, expiresAt, prefer) {
+  // Works for both kinds of Meta app: Instagram login (graph.instagram.com) and Unified login (graph.facebook.com)
+  let m = null, mode = prefer || 'instagram', firstErr = null;
+  if (mode === 'instagram') { try { m = await ig.me(token); } catch (e) { firstErr = e; mode = 'facebook'; } }
+  if (mode === 'facebook') { try { m = await ig.discoverFacebook(token); } catch (e) { throw prefer === 'facebook' ? e : (firstErr || e); } }
   const s = store.settings();
-  s.ig = { token, expiresAt: expiresAt || Date.now() + 55 * 864e5, userId: String(m.user_id || m.id), username: m.username, name: m.name, pic: m.profile_picture_url || '' };
+  s.ig = { token, mode, expiresAt: mode === 'facebook' ? (expiresAt || null) : (expiresAt || Date.now() + 55 * 864e5), userId: String(m.user_id || m.id), username: m.username, name: m.name, pic: m.profile_picture_url || '' };
   store.settingsCol.save(s);
-  try { await ig.subscribe(token); } catch (e) { store.log('error', 'Could not subscribe to webhooks: ' + e.message); }
+  try { mode === 'facebook' ? await ig.subscribeFacebook(token, s.ig.userId) : await ig.subscribe(token); }
+  catch (e) { store.log('error', 'Could not subscribe to webhooks: ' + e.message); }
   store.log('system', `Connected Instagram @${m.username} ✅`);
   return s.ig;
 }
@@ -297,15 +301,18 @@ app.get('/auth/instagram', (req, res) => {
   if (!process.env.IG_APP_ID || !process.env.IG_APP_SECRET) return res.redirect('/#/settings?err=' + encodeURIComponent('Add IG_APP_ID and IG_APP_SECRET in your hosting settings first.'));
   const state = crypto.randomBytes(12).toString('hex');
   res.cookie('fdm_state', state, { signed: true, httpOnly: true, sameSite: 'lax', maxAge: 10 * 60e3 });
-  res.redirect(ig.authUrl(baseUrl(req) + '/auth/instagram/callback', state));
+  const cb = baseUrl(req) + '/auth/instagram/callback';
+  res.redirect(process.env.IG_CONFIG_ID ? ig.authUrlFacebook(cb, state) : ig.authUrl(cb, state));
 });
 app.get('/auth/instagram/callback', async (req, res) => {
   if (!loggedIn(req)) return res.redirect('/');
   if (!req.query.code || req.query.state !== req.signedCookies.fdm_state)
     return res.redirect('/#/settings?err=' + encodeURIComponent(req.query.error_description || 'Instagram login was cancelled'));
   try {
-    const t = await ig.exchangeCode(String(req.query.code).replace(/#_$/, ''), baseUrl(req) + '/auth/instagram/callback');
-    const i = await connectWithToken(t.token, t.expiresAt);
+    const cb = baseUrl(req) + '/auth/instagram/callback', code = String(req.query.code).replace(/#_$/, '');
+    const fb = Boolean(process.env.IG_CONFIG_ID);
+    const t = fb ? await ig.exchangeCodeFacebook(code, cb) : await ig.exchangeCode(code, cb);
+    const i = await connectWithToken(t.token, t.expiresAt, fb ? 'facebook' : 'instagram');
     res.redirect('/#/settings?ok=' + encodeURIComponent('Connected @' + i.username));
   } catch (e) { res.redirect('/#/settings?err=' + encodeURIComponent(e.message)); }
 });
@@ -313,7 +320,7 @@ app.get('/auth/instagram/callback', async (req, res) => {
 // Keep the token fresh (Instagram tokens last 60 days; we renew them automatically)
 async function refreshIfNeeded() {
   const s = store.settings(), i = s.ig || {};
-  if (!i.token || ig.DRY()) return;
+  if (!i.token || ig.DRY() || i.mode === 'facebook') return; // business tokens don't expire
   if (i.expiresAt && i.expiresAt - Date.now() > 20 * 864e5) return;
   try { const t = await ig.refreshToken(i.token); i.token = t.token; i.expiresAt = t.expiresAt; store.settingsCol.save(s); store.log('system', 'Instagram connection renewed automatically'); }
   catch (e) { store.log('error', 'Could not renew Instagram connection: ' + e.message + '. Reconnect in Settings.'); }
