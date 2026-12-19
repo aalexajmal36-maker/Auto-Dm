@@ -206,6 +206,14 @@ const payloadOf = (line, kind = 'B') => { const m = line.match(new RegExp(`"(${k
   await hook(comment('qc2', 'GUIDE', 'q2', 'ravi', 'oldpost')); await sleep(150);
   check('quick: other posts ignored after locking', !sends().some(l => l.includes('"comment_id":"qc2"')));
 
+  // ---- Quick: text-only DM straight from the comment (no opening, no link) ----
+  const qt = qctx.D(); qt.posts = 'all'; qt.keywords = ['Prompt']; qt.opening.on = false; qt.final.links = []; qt.final.text = 'Find 50 potential clients… (your prompt here)';
+  check('quick: text-only is valid', qctx.Q.problems(qt).length === 0);
+  let qtf = (await req('POST', '/api/flows', { name: 'Prompt', quick: qt, trigger: { type: 'comment', posts: 'all', keywords: ['Prompt'], match: 'contains' } })).body;
+  await req('PUT', '/api/flows/' + qtf.id, { enabled: true, quick: qt, trigger: { type: 'comment', posts: 'all', keywords: ['Prompt'], match: 'contains' }, ...qctx.Q.compile(qt, qtf.id) });
+  await hook(comment('qt1', 'Prompt', 'q9', 'sana', 'p9')); await sleep(150);
+  check('quick: comment "Prompt" → prompt text sent directly as DM', last().includes('"comment_id":"qt1"') && last().includes('Find 50 potential clients') && last().includes('"text"'));
+
   // ---- events for another account linked to the same app are ignored ----
   const before2 = sends().length;
   await hook({ object: 'instagram', entry: [{ id: 'OTHER', messaging: [{ sender: { id: 'u77' }, recipient: { id: 'OTHER' }, message: { mid: 'x1', text: 'hire' } }] }] }); await sleep(120);

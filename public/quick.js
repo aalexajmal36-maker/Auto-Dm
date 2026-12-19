@@ -29,8 +29,9 @@ const Quick = {
       col++;
     }
     if (q.email.on) nodes[emailId] = { id: emailId, type: 'input', x: X(col++), y: 120, data: { question: q.email.text, field: 'email', kind: 'email', retry: '', quick: [] }, next: finalId };
-    nodes[finalId] = { id: finalId, type: 'message', x: X(col++), y: 120, data: { text: q.final.text, image: '', buttons: linkBtns('link_'), quick: [] }, next: q.followUp.on ? 'q_delay' : null };
-    if (q.followUp.on) {
+    const hasLinks = linkBtns('link_').length > 0;
+    nodes[finalId] = { id: finalId, type: 'message', x: X(col++), y: 120, data: { text: q.final.text, image: '', buttons: linkBtns('link_'), quick: [] }, next: q.followUp.on && hasLinks ? 'q_delay' : null };
+    if (q.followUp.on && hasLinks) {
       nodes.q_delay = { id: 'q_delay', type: 'delay', x: X(col++), y: 120, data: { amount: Math.min(23, Math.max(1, Number(q.followUp.hours) || 2)), unit: 'hours' }, next: 'q_check' };
       nodes.q_check = { id: 'q_check', type: 'condition', x: X(col++), y: 120, data: { match: 'all', rules: [{ kind: 'tag', op: 'not', key: '', value: tag }] }, yes: 'q_follow', no: null };
       nodes.q_follow = { id: 'q_follow', type: 'message', x: X(col++), y: 120, data: { text: q.followUp.text, image: '', buttons: linkBtns('flink_'), quick: [] }, next: null };
@@ -44,9 +45,9 @@ const Quick = {
     if (q.match !== 'any' && !q.keywords.length) p.push('Add at least one keyword (or choose "any word")');
     if (q.opening.on && !q.opening.text.trim()) p.push('Write the opening DM');
     const links = q.final.links.filter(l => l.title || l.url);
-    if (!links.length) p.push('Add at least one link');
-    for (const l of links) if (!URL_OK(l.url)) p.push(`The link "${l.title || 'Open link'}" needs a full address starting with https://`);
-    if (!q.final.text.trim()) p.push('Write the message that comes with your link');
+    for (const l of links) if (!URL_OK(l.url)) p.push(`The link "${l.title || 'Open link'}" needs a full address starting with https://, or remove it`);
+    if (!q.final.text.trim()) p.push('Write the message they will get');
+    if (links.length && q.final.text.length > 640) p.push('With link buttons, the message can be up to 640 characters (Instagram limit). Shorten it or remove the links.');
     return p;
   },
 
@@ -88,12 +89,12 @@ const Quick = {
           <div class="qopt">${sw('email', q.email.on, 'a DM asking for their email', q.email.on ? `<textarea class="inp" id="qet" style="margin-top:8px;min-height:60px">${esc(q.email.text)}</textarea><div class="small muted">Emails are saved to Contacts and can be exported.</div>` : '')}</div>
         </section>
         <section><h2>And then, they will get</h2>
-          <div class="qopt"><div style="font-weight:600;margin-bottom:8px">a DM with a link</div>
-            <textarea class="inp" id="qlt" maxlength="640" placeholder="Write a message">${esc(q.final.text)}</textarea><div class="small muted" style="text-align:right">${640 - q.final.text.length}</div>
+          <div class="qopt"><div style="font-weight:600;margin-bottom:4px">a DM with your message${q.final.links.length ? ' and link' : ''}</div><div class="small muted" style="margin-bottom:8px">Send text only (like a prompt or tips), or add link buttons.</div>
+            <textarea class="inp" id="qlt" maxlength="1000" style="min-height:120px" placeholder="Write the message they get, e.g. your prompt">${esc(q.final.text)}</textarea><div class="small muted" style="text-align:right">${(q.final.links.length ? 640 : 1000) - q.final.text.length}</div>
             <div id="qlinks"></div>
-            ${q.final.links.length < 3 ? '<button class="btn" id="qaddl" style="width:100%;justify-content:center;margin-top:8px">＋ Add A Link</button>' : '<div class="small muted" style="margin-top:6px">Instagram allows up to 3 links per message.</div>'}
+            ${q.final.links.length < 3 ? `<button class="btn" id="qaddl" style="width:100%;justify-content:center;margin-top:8px">＋ Add ${q.final.links.length ? 'another' : 'A'} Link</button>` : '<div class="small muted" style="margin-top:6px">Instagram allows up to 3 links per message.</div>'}
           </div>
-          <div class="qopt">${sw('followUp', q.followUp.on, "a follow up DM if they don't click the link", q.followUp.on ? `<div class="row" style="margin-top:8px"><span class="small">Send after</span><input class="inp" type="number" min="1" max="23" id="qfuh" value="${q.followUp.hours}" style="width:80px"><span class="small">hours</span></div><textarea class="inp" id="qfut" style="margin-top:8px;min-height:60px">${esc(q.followUp.text)}</textarea>` : '')}</div>
+          <div class="qopt" style="${q.final.links.length ? '' : 'display:none'}">${sw('followUp', q.followUp.on, "a follow up DM if they don't click the link", q.followUp.on ? `<div class="row" style="margin-top:8px"><span class="small">Send after</span><input class="inp" type="number" min="1" max="23" id="qfuh" value="${q.followUp.hours}" style="width:80px"><span class="small">hours</span></div><textarea class="inp" id="qfut" style="margin-top:8px;min-height:60px">${esc(q.followUp.text)}</textarea>` : '')}</div>
         </section>
         <div id="qerr"></div>
         <button class="btn grad" id="qlive2" style="width:100%;justify-content:center;padding:12px;margin:6px 0 30px">${live ? 'Update automation' : 'Go Live 🚀'}</button>
@@ -136,7 +137,7 @@ const Quick = {
   renderLinks() {
     const { q, el } = Quick.st;
     const box = $('#qlinks', el); if (!box) return;
-    box.innerHTML = q.final.links.map((l, i) => `<div class="subbox"><div class="row"><input class="inp" data-lt="${i}" maxlength="20" placeholder="Button text, e.g. Get the guide" value="${esc(l.title)}">${q.final.links.length > 1 ? `<button class="btn icon sm" data-lr="${i}">✕</button>` : ''}</div><input class="inp" data-lu="${i}" style="margin-top:6px" placeholder="https://your-link.com" value="${esc(l.url)}">${l.url && !URL_OK(l.url) ? '<div class="small" style="color:var(--err);margin-top:4px">Use a full link starting with https://</div>' : ''}</div>`).join('');
+    box.innerHTML = q.final.links.map((l, i) => `<div class="subbox"><div class="row"><input class="inp" data-lt="${i}" maxlength="20" placeholder="Button text, e.g. Get the guide" value="${esc(l.title)}"><button class="btn icon sm" data-lr="${i}" title="Remove link">✕</button></div><input class="inp" data-lu="${i}" style="margin-top:6px" placeholder="https://your-link.com" value="${esc(l.url)}">${l.url && !URL_OK(l.url) ? '<div class="small" style="color:var(--err);margin-top:4px">Use a full link starting with https://</div>' : ''}</div>`).join('');
     $$('[data-lt]', box).forEach(x => x.oninput = () => { q.final.links[x.dataset.lt].title = x.value; Quick.st.tab = 'dm'; Quick.preview(); });
     $$('[data-lu]', box).forEach(x => { x.oninput = () => { q.final.links[x.dataset.lu].url = x.value.trim(); Quick.st.tab = 'dm'; Quick.preview(); }; x.onblur = () => Quick.renderLinks(); });
     $$('[data-lr]', box).forEach(x => x.onclick = () => { q.final.links.splice(+x.dataset.lr, 1); Quick.render(); });
@@ -185,8 +186,8 @@ const Quick = {
       if (q.opening.on) h += b(q.opening.text, [q.opening.button]) + me2(q.opening.button || 'Send me the link');
       if (q.followGate.on) h += b(q.followGate.text, [q.followGate.button]) + me2(q.followGate.button || "I'm following ✅");
       if (q.email.on) h += b(q.email.text) + me2('name@gmail.com');
-      h += b(q.final.text, links.length ? links : ['Open link']);
-      if (q.followUp.on) h += `<div class="psub" style="text-align:center;margin:8px 0">${q.followUp.hours}h later, if not clicked</div>` + b(q.followUp.text, links.length ? links : ['Open link']);
+      h += b(q.final.text, links);
+      if (q.followUp.on && links.length) h += `<div class="psub" style="text-align:center;margin:8px 0">${q.followUp.hours}h later, if not clicked</div>` + b(q.followUp.text, links);
       scr.innerHTML = head(me) + `<div class="pchat">${h}</div><div class="pinput">Message…</div>`;
       const c = $('.pchat', scr); c.scrollTop = c.scrollHeight;
     }
