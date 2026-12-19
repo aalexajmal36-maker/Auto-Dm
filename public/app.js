@@ -369,6 +369,7 @@ Pages.settings = async (el, sub, params) => {
     <div class="card sect"><div class="hd"><h3>Instagram account</h3><div class="small muted">FlowDM uses Instagram's official API, the same one ManyChat uses.</div></div><div class="bd">
       ${c.connected ? `<div class="row" style="margin-top:12px">${c.pic ? `<img class="av" src="${esc(c.pic)}" style="width:44px;height:44px">` : '<div class="av" style="width:44px;height:44px">IG</div>'}<div class="grow"><b>@${esc(c.username)}</b><div class="small muted">Connected${c.expiresAt ? ` · renews automatically (current access valid until ${new Date(c.expiresAt).toLocaleDateString()})` : ' · access never expires'}</div></div><button class="btn danger sm" id="disc">Disconnect</button></div>`
         : `<div style="margin-top:12px">${c.oauthReady ? `<a class="btn grad" href="/auth/instagram" style="padding:11px 18px">📷 Connect Instagram</a><div class="small muted" style="margin-top:8px">You'll log in on Instagram's own page and come right back.</div>` : `<div class="banner warn" style="margin:0"><div class="small">To use the <b>Connect Instagram</b> button, add <code>IG_APP_ID</code> and <code>IG_APP_SECRET</code> in your Render environment (see the setup guide). Or paste an access token below.</div></div>`}</div>`}
+      ${s.needsIgId ? `<div class="banner info" style="margin-top:14px;display:block"><b>One last step:</b> enter your Instagram account ID (a long number like 17841400000000000). You'll find it in Meta → your app → Instagram API → API setup → <i>Generate access tokens</i>, under your username.<div class="row" style="margin-top:10px"><input class="inp" id="igid" inputmode="numeric" placeholder="17841…"><button class="btn primary" id="igidb">Finish connecting</button></div></div>` : ''}
       <details style="margin-top:14px"><summary class="small" style="cursor:pointer;color:var(--brand)">Connect with an access token instead</summary>
         <label class="f">Instagram access token <small>(from Meta → Instagram → API setup → Generate token)</small></label><div class="row"><input class="inp" id="tok" placeholder="IGAA…"><button class="btn primary" id="tokb">Connect</button></div></details>
       <label class="f" style="margin-top:18px">Webhook details <small>(paste these in Meta → Instagram → API setup → Configure webhooks)</small></label>
@@ -394,6 +395,7 @@ Pages.settings = async (el, sub, params) => {
   </div>`;
 
   if ($('#disc')) $('#disc').onclick = async () => { if (await confirmBox('Automations will stop until you reconnect.', 'Disconnect')) { await api('POST', '/api/settings/disconnect'); Pages.settings(el); } };
+  if ($('#igidb')) $('#igidb').onclick = async () => { try { const r = await api('POST', '/api/settings/igid', { id: $('#igid').value }); toast('Connected @' + r.username + ' 🎉'); Pages.settings(el); } catch (e) { toast(e.message); } };
   $('#tokb').onclick = async () => { try { const r = await api('POST', '/api/settings/token', { token: $('#tok').value }); toast('Connected @' + r.username); Pages.settings(el); } catch (e) { toast(e.message); } };
 
   let ibs = [...(s.iceBreakers || [])];

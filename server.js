@@ -241,7 +241,7 @@ function connection() {
 app.get('/api/settings', auth, (req, res) => {
   const s = store.settings();
   res.json({
-    connection: connection(), verifyToken: verifyToken(), webhookUrl: s.webhookUrl || '',
+    connection: connection(), needsIgId: Boolean(s.pendingIg && s.pendingIg.token && !(s.ig && s.ig.token)), verifyToken: verifyToken(), webhookUrl: s.webhookUrl || '',
     callbackUrl: baseUrl(req) + '/webhook', redirectUrl: baseUrl(req) + '/auth/instagram/callback', privacyUrl: baseUrl(req) + '/privacy', deletionUrl: baseUrl(req) + '/data-deletion',
     ai: { ...s.ai, apiKey: s.ai.apiKey ? '••••' + s.ai.apiKey.slice(-4) : '' },
     defaultReply: s.defaultReply, tags: s.tags, fields: s.fields, iceBreakers: s.iceBreakers,
@@ -273,13 +273,25 @@ app.post('/api/settings/icebreakers', auth, async (req, res) => {
   try { await ig.setIceBreakers(items); res.json({ ok: true }); }
   catch (e) { res.status(400).json({ error: 'Saved, but Instagram said: ' + e.message }); }
 });
-async function connectWithToken(token, expiresAt, prefer) {
+async function connectWithToken(token, expiresAt, prefer, fallbackId) {
   // Works for both kinds of Meta app: Instagram login (graph.instagram.com) and Unified login (graph.facebook.com)
   let m = null, mode = prefer || 'instagram', firstErr = null;
   if (mode === 'instagram') { try { m = await ig.me(token); } catch (e) { firstErr = e; mode = 'facebook'; } }
-  if (mode === 'facebook') { try { m = await ig.discoverFacebook(token); } catch (e) { throw prefer === 'facebook' ? e : (firstErr || e); } }
+  if (mode === 'facebook') {
+    try { m = await ig.discoverFacebook(token, fallbackId); }
+    catch (e) {
+      if (e.message === 'NO_IG_ACCOUNT') {
+        // keep the token so the user only has to tell us which account
+        const s0 = store.settings(); s0.pendingIg = { token, expiresAt: expiresAt || null, at: Date.now() }; store.settingsCol.save(s0);
+        store.log('error', 'Instagram login worked, but Meta did not say which account. Details: ' + (e.notes || ''));
+        const er = new Error('Almost there! Meta did not tell FlowDM which Instagram account you picked. Enter your Instagram account ID below to finish.'); er.needId = true; throw er;
+      }
+      throw prefer === 'facebook' ? e : (firstErr || e);
+    }
+  }
   const s = store.settings();
   s.ig = { token, mode, expiresAt: mode === 'facebook' ? (expiresAt || null) : (expiresAt || Date.now() + 55 * 864e5), userId: String(m.user_id || m.id), username: m.username, name: m.name, pic: m.profile_picture_url || '' };
+  delete s.pendingIg;
   store.settingsCol.save(s);
   try { mode === 'facebook' ? await ig.subscribeFacebook(token, s.ig.userId) : await ig.subscribe(token); }
   catch (e) { store.log('error', 'Could not subscribe to webhooks: ' + e.message); }
@@ -289,6 +301,14 @@ async function connectWithToken(token, expiresAt, prefer) {
 app.post('/api/settings/token', auth, async (req, res) => {
   try { const i = await connectWithToken(String(req.body.token || '').trim()); res.json({ ok: true, username: i.username }); }
   catch (e) { res.status(400).json({ error: 'Token did not work: ' + e.message }); }
+});
+app.post('/api/settings/igid', auth, async (req, res) => {
+  const id = String(req.body.id || '').replace(/\D/g, '');
+  const p = store.settings().pendingIg;
+  if (!p || !p.token) return res.status(400).json({ error: 'Please click Connect Instagram again first.' });
+  if (!id) return res.status(400).json({ error: 'Enter the number shown as your Instagram account ID' });
+  try { const i = await connectWithToken(p.token, p.expiresAt, 'facebook', id); res.json({ ok: true, username: i.username }); }
+  catch (e) { res.status(400).json({ error: e.needId ? 'That ID did not work with this login. Check the number and try again.' : e.message }); }
 });
 app.post('/api/settings/disconnect', auth, (_req, res) => { const s = store.settings(); s.ig = {}; store.settingsCol.save(s); res.json({ ok: true }); });
 app.get('/api/media', auth, async (_req, res) => {

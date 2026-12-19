@@ -57,27 +57,37 @@ const listMedia = () => DRY() ? Promise.resolve({ data: [] })
 const me = t => call('GET', '/me?fields=user_id,username,name,profile_picture_url,account_type,followers_count', null, { token: t, real: true, mode: 'instagram' });
 const subscribe = t => call('POST', '/me/subscribed_apps?subscribed_fields=comments,messages,messaging_postbacks,messaging_seen', null, { token: t, real: true, mode: 'instagram' });
 
-// Unified login: find which Instagram account a business token can manage
-async function discoverFacebook(t) {
+// Unified login: find which Instagram account a business token can manage.
+// Meta sometimes leaves the account out of the token (e.g. app and account in the same business portfolio),
+// so we try several lookups, then fall back to an account ID the user gives us.
+async function igProfile(id, t) {
+  const p = await call('GET', `/${id}?fields=id,username,name,profile_picture_url`, null, { token: t, real: true, mode: 'facebook' });
+  if (!p.username) throw new Error('not an Instagram account');
+  return { user_id: String(p.id || id), username: p.username, name: p.name, profile_picture_url: p.profile_picture_url };
+}
+async function discoverFacebook(t, fallbackId) {
   const opts = { token: t, real: true, mode: 'facebook' };
   const appTok = process.env.IG_APP_ID && process.env.IG_APP_SECRET ? `${process.env.IG_APP_ID}|${process.env.IG_APP_SECRET}` : t;
-  let igId = null;
+  const ids = [], notes = [];
+  const add = x => { if (x && !ids.includes(String(x))) ids.push(String(x)); };
+  let biz = null;
   try {
-    const d = await call('GET', `/debug_token?input_token=${encodeURIComponent(t)}&access_token=${encodeURIComponent(appTok)}`, null, opts);
-    const scopes = (d.data && d.data.granular_scopes) || [];
-    const hit = scopes.find(x => /^instagram_(basic|manage_messages|manage_comments)$/.test(x.scope) && (x.target_ids || []).length);
-    if (hit) igId = String(hit.target_ids[0]);
-  } catch (e) { }
-  if (!igId) {
-    try {
-      const a = await call('GET', '/me/accounts?fields=instagram_business_account', null, opts);
-      const pg = (a.data || []).find(x => x.instagram_business_account);
-      if (pg) igId = String(pg.instagram_business_account.id);
-    } catch (e) { }
-  }
-  if (!igId) throw new Error('No Instagram account found for this login. Make sure you picked your Instagram account when logging in.');
-  const p = await call('GET', `/${igId}?fields=id,username,name,profile_picture_url,followers_count`, null, opts);
-  return { user_id: igId, username: p.username, name: p.name, profile_picture_url: p.profile_picture_url };
+    const d = (await call('GET', `/debug_token?input_token=${encodeURIComponent(t)}&access_token=${encodeURIComponent(appTok)}`, null, opts)).data || {};
+    biz = d.client_business_id || null;
+    notes.push(`token type ${d.type || '?'}, scopes: ${(d.scopes || []).join(' ')}`);
+    for (const g of d.granular_scopes || []) if (/^instagram_/.test(g.scope)) (g.target_ids || []).forEach(add);
+  } catch (e) { notes.push('debug_token: ' + e.message); }
+  const tryList = async (path, pick) => { try { ((await call('GET', path, null, opts)).data || []).forEach(x => add(pick(x))); } catch (e) { notes.push(path.split('?')[0] + ': ' + e.message); } };
+  if (!ids.length) await tryList('/me/assigned_instagram_accounts?fields=id,username', x => x.id);
+  if (!ids.length) await tryList('/me/accounts?fields=instagram_business_account', x => x.instagram_business_account && x.instagram_business_account.id);
+  if (!ids.length && biz) await tryList(`/${biz}/owned_instagram_accounts?fields=id,username`, x => x.id);
+  if (!ids.length && biz) await tryList(`/${biz}/instagram_accounts?fields=id,username`, x => x.id);
+  if (fallbackId) ids.unshift(String(fallbackId));
+  if (process.env.IG_USER_ID) add(process.env.IG_USER_ID);
+  for (const id of ids) { try { return await igProfile(id, t); } catch (e) { notes.push(`${id}: ${e.message}`); } }
+  const err = new Error('NO_IG_ACCOUNT');
+  err.notes = notes.join(' | ');
+  throw err;
 }
 const subscribeFacebook = (t, igId) => call('POST', `/${igId}/subscribed_apps?subscribed_fields=comments,messages,messaging_postbacks,messaging_seen`, null, { token: t, real: true, mode: 'facebook' });
 
