@@ -40,6 +40,19 @@ function addMessage(c, m) {
   c.lastText = (m.dir === 'out' ? 'You: ' : '') + (m.text || '[' + (m.kind || 'media') + ']');
   store.contacts.save(c);
 }
+// Instagram gives the same message two differently encoded ids (send API vs echo webhook).
+// Both decode to text ending in the same long number, so compare that.
+function midKey(mid) {
+  if (!mid) return '';
+  try {
+    // Instagram escapes "Z" in these ids: ZA = Z, ZB = +, ZC = /, ZD = =
+    const b64 = String(mid).replace(/Z([A-D])/g, (_, x) => ({ A: 'Z', B: '+', C: '/', D: '=' })[x])
+      .replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
+    const s = Buffer.from(b64, 'base64').toString('latin1');
+    const runs = s.match(/\d{20,}/g);
+    return runs ? runs[runs.length - 1] : '';
+  } catch { return ''; }
+}
 const inWindow = c => c.lastInbound && Date.now() - new Date(c.lastInbound).getTime() < DAY;
 
 // ---------------- text helpers ----------------
@@ -314,7 +327,12 @@ async function onMessaging(ev) {
   // Echo = a message sent from our account (by this app or by you in the Instagram app)
   if (msg && msg.is_echo) {
     const c = recipientId && store.contacts.get(recipientId);
-    if (c && msg.mid && !(c.messages || []).some(m => m.mid === msg.mid)) {
+    const key = midKey(msg.mid);
+    const recent = Date.now() - 60000;
+    const already = c && (c.messages || []).some(m => m.dir === 'out' && (
+      m.mid === msg.mid || (key && midKey(m.mid) === key) ||
+      (msg.text && m.text === msg.text && new Date(m.at).getTime() > recent)));
+    if (c && msg.mid && !already) {
       if (store.once('m:' + msg.mid)) addMessage(c, { dir: 'out', text: msg.text || '', kind: msg.text ? 'text' : 'media', mid: msg.mid, manual: true });
     }
     return;
