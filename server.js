@@ -51,6 +51,10 @@ app.get('/r/:flowId/:nodeId/:btnId', (req, res) => {
   const node = flow && flow.nodes && flow.nodes[req.params.nodeId];
   const btn = node && (node.data.buttons || []).find(b => b.id === req.params.btnId);
   if (!btn || !btn.url) return res.status(404).send('Link not found');
+  if (!/^https?:\/\/[^\s/]+\.[^\s]+/.test(btn.url)) {
+    store.log('error', `"${flow.name}": the button "${btn.title}" has no real link yet. Open the automation and add one.`, { flowId: flow.id });
+    return res.status(200).send('<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><body style="font-family:system-ui;padding:40px 20px;text-align:center"><h2>Link coming soon 🙏</h2><p>This link isn\'t ready yet. Please check back shortly.</p></body>');
+  }
   flow.stats = flow.stats || {}; flow.stats.clicks = (flow.stats.clicks || 0) + 1;
   engine.bumpNodeClick(flow, node.id, btn.id);
   store.bumpDaily('clicks');

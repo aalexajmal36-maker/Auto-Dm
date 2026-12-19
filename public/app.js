@@ -178,6 +178,8 @@ Pages.automations = async (el, _id, params) => {
     $$('[data-tog]').forEach(i => i.onchange = async () => {
       const f = flows.find(x => x.id === i.dataset.tog);
       if (i.checked && !f.start) { i.checked = false; return toast('Add at least one step first'); }
+      const badLink = i.checked && Object.values(f.nodes || {}).some(n => (n.data && n.data.buttons || []).some(b => b.type === 'url' && !/^https?:\/\/[^\s/]+\.[^\s]+/.test(b.url || '')));
+      if (badLink) { i.checked = false; return toast('A link button has no real link yet. Open the automation and add it.'); }
       f.enabled = i.checked; await api('PUT', '/api/flows/' + f.id, { enabled: f.enabled }); toast(f.enabled ? 'Automation is live ✅' : 'Automation paused');
     });
     $$('[data-dup]').forEach(b => b.onclick = async () => { const c = await api('POST', `/api/flows/${b.dataset.dup}/duplicate`); flows.unshift(c); draw(filter); toast('Duplicated'); });

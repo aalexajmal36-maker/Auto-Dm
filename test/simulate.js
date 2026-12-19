@@ -185,6 +185,11 @@ const payloadOf = (line, kind = 'B') => { const m = line.match(new RegExp(`"(${k
   await hook(dm('d16', 'u5', { text: 'delete my data' })); await sleep(120);
   check('"delete my data" removes contact', (await req('GET', '/api/contacts/u5')).status === 404);
 
+  // ---- events for another account linked to the same app are ignored ----
+  const before2 = sends().length;
+  await hook({ object: 'instagram', entry: [{ id: 'OTHER', messaging: [{ sender: { id: 'u77' }, recipient: { id: 'OTHER' }, message: { mid: 'x1', text: 'hire' } }] }] }); await sleep(120);
+  check('ignores events for other linked accounts', sends().length === before2 && (await req('GET', '/api/contacts/u77')).status === 404);
+
   // ---- 10. dashboard, CSV, echo, signature ----
   const ov = (await req('GET', '/api/overview')).body;
   check('dashboard numbers', ov.totals.contacts >= 6 && ov.totals.sent14 > 10 && ov.totals.leads14 >= 3 && ov.totals.clicks14 >= 1);

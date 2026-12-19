@@ -441,6 +441,8 @@ async function answerInput(flow, node, c, text) {
 async function handleWebhook(body) {
   if (!body || (body.object !== 'instagram' && body.object !== 'page')) return;
   for (const entry of body.entry || []) {
+    // Meta may also send events for other Instagram accounts linked to the same app: only handle ours
+    if (ownId() && entry.id && String(entry.id) !== ownId()) continue;
     for (const ch of entry.changes || []) {
       if (ch.field === 'comments' || ch.field === 'live_comments') await onComment(ch.value || {}).catch(e => store.log('error', 'Comment handler: ' + e.message));
     }
