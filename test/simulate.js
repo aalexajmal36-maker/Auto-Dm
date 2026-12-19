@@ -1,0 +1,201 @@
+// End-to-end test: runs the real server in DRY_RUN mode and plays fake Instagram events through it.
+const { spawn } = require('child_process');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const vm = require('vm');
+
+const PORT = 3977, BASE = `http://localhost:${PORT}`;
+const dataDir = process.env.SIM_DATA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'flowdm-'));
+const env = { ...process.env, PORT, DRY_RUN: 'true', DATA_DIR: dataDir, IG_USER_ID: 'ME', PUBLIC_URL: 'https://flowdm.test', IG_APP_SECRET: '', ADMIN_PASSWORD: '', MONGODB_URI: '' };
+const srv = spawn('node', [path.join(__dirname, '..', 'server.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+let out = '';
+srv.stdout.on('data', d => { out += d; });
+srv.stderr.on('data', d => { process.stderr.write(d); });
+
+// load the browser templates
+const ctx = { window: {}, Math }; vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'templates.js'), 'utf8'), ctx);
+const T = key => ctx.window.TEMPLATES.find(t => t.key === key).build();
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let cookie = '';
+async function req(method, url, body, follow = true) {
+  const r = await fetch(BASE + url, { method, redirect: follow ? 'follow' : 'manual', headers: { 'Content-Type': 'application/json', cookie }, body: body ? JSON.stringify(body) : undefined });
+  const sc = r.headers.get('set-cookie'); if (sc && sc.startsWith('fdm=')) cookie = sc.split(';')[0];
+  const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = t; }
+  return { status: r.status, body: j, headers: r.headers };
+}
+const hook = b => req('POST', '/webhook', b);
+const comment = (id, text, from, user, media = 'm1') => ({ object: 'instagram', entry: [{ id: 'ME', changes: [{ field: 'comments', value: { id, text, from: { id: from, username: user }, media: { id: media } } }] }] });
+const dm = (mid, from, message) => ({ object: 'instagram', entry: [{ id: 'ME', messaging: [{ sender: { id: from }, recipient: { id: 'ME' }, timestamp: Date.now(), message: { mid, ...message } }] }] });
+const postback = (mid, from, payload, title) => ({ object: 'instagram', entry: [{ id: 'ME', messaging: [{ sender: { id: from }, recipient: { id: 'ME' }, postback: { mid, payload, title } }] }] });
+const sends = () => out.split('\n').filter(l => l.includes('[DRY_RUN] POST'));
+const last = (n = 1) => sends().slice(-n).join('\n');
+let fails = 0;
+const check = (name, cond) => { console.log((cond ? '✅' : '❌') + ' ' + name); if (!cond) fails++; };
+const payloadOf = (line, kind = 'B') => { const m = line.match(new RegExp(`"(${kind}\\|[^"]+)"`)); return m && m[1]; };
+
+(async () => {
+  await sleep(900);
+  // ---- auth ----
+  check('first run asks to create a password', (await req('GET', '/api/auth/status')).body.needsSetup === true);
+  check('API locked before login', (await req('GET', '/api/flows')).status === 401);
+  check('create password', (await req('POST', '/api/auth/setup', { password: 'secret123' })).status === 200);
+  cookie = ''; check('wrong password rejected', (await req('POST', '/api/auth/login', { password: 'nope' })).status === 401);
+  check('login', (await req('POST', '/api/auth/login', { password: 'secret123' })).status === 200);
+  const settings = (await req('GET', '/api/settings')).body;
+  check('webhook verify with generated token', (await req('GET', `/webhook?hub.mode=subscribe&hub.verify_token=${settings.verifyToken}&hub.challenge=42`)).body === 42);
+
+  // ---- create automations from templates ----
+  const mk = async (key, patch = {}) => { const f = T(key); Object.assign(f, patch); f.enabled = true; return (await req('POST', '/api/flows', f)).body; };
+  const link = T('comment_link');
+  Object.values(link.nodes).forEach(n => (n.data.buttons || []).forEach(b => { if (b.type === 'url') b.url = 'https://gumroad.com/kit'; }));
+  link.enabled = true;
+  const fLink = (await req('POST', '/api/flows', link)).body;
+  const em = T('comment_email');
+  Object.values(em.nodes).forEach(n => (n.data.buttons || []).forEach(b => { if (b.type === 'url') b.url = 'https://x.com/free'; }));
+  em.enabled = true;
+  const fEmail = (await req('POST', '/api/flows', em)).body;
+  const fWelcome = await mk('welcome');
+  const fMention = await mk('story_mention');
+  const fLead = await mk('lead_qualify');
+  check('templates saved as automations', [fLink, fEmail, fWelcome, fMention, fLead].every(f => f.id && f.start));
+
+  // ---- 1. comment → private reply with button → tap → link ----
+  await hook(comment('c1', 'Send LINK please', 'u1', 'riya'));
+  await hook(comment('c1', 'Send LINK please', 'u1', 'riya')); // duplicate delivery from Meta
+  await sleep(200);
+  const pr = sends().filter(l => l.includes('"comment_id":"c1"'));
+  check('comment keyword → exactly one private reply', pr.length === 1);
+  check('private reply has a postback button', pr[0] && pr[0].includes('"template_type":"button"') && pr[0].includes('B|'));
+  check('public reply posted under the comment', sends().some(l => l.includes('/c1/replies')));
+  await hook(comment('c2', 'link link', 'u1', 'riya'));
+  await sleep(100);
+  check('same person, same post → not sent twice', !sends().some(l => l.includes('"comment_id":"c2"')));
+  await hook(comment('c3', 'blinking lights', 'u9', 'zed'));
+  await hook(comment('c4', 'LINK', 'ME', 'me'));
+  await sleep(100);
+  check('partial word & own comments ignored', !sends().some(l => /"comment_id":"c[34]"/.test(l)));
+  await hook(postback('p1', 'u1', payloadOf(pr[0]), 'Send me the link'));
+  await sleep(150);
+  const linkMsg = last();
+  check('button tap → next message to user id', linkMsg.includes('"recipient":{"id":"u1"}') && linkMsg.includes('web_url'));
+  const tracked = (linkMsg.match(/https:\/\/flowdm\.test\/r\/[^"]+/) || [])[0];
+  check('link is tracked', Boolean(tracked));
+  const r = await req('GET', tracked.replace('https://flowdm.test', ''), null, false);
+  check('tracked link redirects to real URL', r.status === 302 && r.headers.get('location') === 'https://gumroad.com/kit');
+  const fl = (await req('GET', '/api/flows/' + fLink.id)).body;
+  check('flow stats: runs, sent, clicks', fl.stats.runs === 1 && fl.stats.sent === 2 && fl.stats.clicks >= 2);
+
+  // ---- 2. comment → email → link ----
+  await hook(comment('c5', 'FREE pls', 'u2', 'aman'));
+  await sleep(150);
+  const pr2 = sends().find(l => l.includes('"comment_id":"c5"'));
+  await hook(postback('p2', 'u2', payloadOf(pr2), 'Yes, send it!'));
+  await sleep(150);
+  check('asks for email', last().includes("best email"));
+  await hook(dm('d1', 'u2', { text: 'nope' }));
+  await sleep(150);
+  check('invalid email → retry message', last().includes("doesn't look like an email"));
+  await hook(dm('d2', 'u2', { text: 'sure: Aman@Mail.com' }));
+  await sleep(200);
+  check('valid email → thanks + link', last().includes('Thanks') && last().includes('web_url'));
+  const aman = (await req('GET', '/api/contacts/u2')).body;
+  check('email saved + tag added', aman.fields.email === 'aman@mail.com' && aman.tags.includes('lead'));
+
+  // ---- 3. welcome menu + quick replies + human handoff ----
+  await hook(dm('d3', 'u3', { text: 'hi there' }));
+  await sleep(150);
+  const wl = last();
+  check('first DM → welcome menu with quick replies', wl.includes('quick_replies') && wl.includes('Talk to a human'));
+  const qHuman = (wl.match(/"(Q\|[^"]+)"/g) || []).map(s => s.slice(1, -1))[2];
+  await hook(dm('d4', 'u3', { text: 'Talk to a human', quick_reply: { payload: qHuman } }));
+  await sleep(150);
+  check('quick reply → handoff message', last().includes('reply personally'));
+  const u3 = (await req('GET', '/api/contacts/u3')).body;
+  check('contact paused & flagged for human', u3.paused && u3.needsHuman);
+  const before = sends().length;
+  await hook(dm('d5', 'u3', { text: 'price?' }));
+  await sleep(100);
+  check('bot stays quiet while paused', sends().length === before);
+  check('manual reply from Live Chat', (await req('POST', '/api/contacts/u3/send', { text: 'Hey! Ajmal here 👋' })).status === 200 && last().includes('Ajmal here'));
+  const chat = (await req('GET', '/api/contacts/u3')).body;
+  check('chat history has in + out messages', chat.messages.filter(m => m.dir === 'in').length === 3 && chat.messages.some(m => m.flowId === 'manual'));
+
+  // ---- 4. lead qualifier (DM keyword, 3 inputs, quick reply answer) ----
+  await hook(dm('d6', 'u4', { text: 'I want to hire you' }));
+  await sleep(120);
+  check('DM keyword starts qualifier', last().includes("What's your name"));
+  await hook(dm('d7', 'u4', { text: 'Neha' })); await sleep(120);
+  check('uses saved field in next question', last().includes('Nice to meet you Neha'));
+  await hook(dm('d8', 'u4', { text: 'neha@studio.in' })); await sleep(120);
+  const bq = last();
+  const qBudget = (bq.match(/"(Q\|[^"]+)"/g) || []).map(s => s.slice(1, -1))[1];
+  await hook(dm('d9', 'u4', { text: '₹25k–1L', quick_reply: { payload: qBudget } })); await sleep(200);
+  const neha = (await req('GET', '/api/contacts/u4')).body;
+  check('all answers saved', neha.fields.full_name === 'Neha' && neha.fields.email === 'neha@studio.in' && neha.fields.budget === '₹25k–1L');
+  check('tagged client-lead and handed off', neha.tags.includes('client-lead') && neha.needsHuman);
+
+  // ---- 5. story mention ----
+  await hook(dm('d10', 'u5', { attachments: [{ type: 'story_mention', payload: { url: 'x' } }] })); await sleep(120);
+  check('story mention → thank-you', last().includes('shoutout'));
+
+  // ---- 6. comment flow without a button: second message waits for their reply ----
+  const two = { name: 'Two msgs', enabled: true, trigger: { type: 'comment', keywords: ['course'], match: 'contains', posts: 'all' }, nodes: {
+    a: { id: 'a', type: 'message', x: 0, y: 0, data: { text: 'First!' }, next: 'b' },
+    b: { id: 'b', type: 'message', x: 0, y: 0, data: { text: 'Second!' }, next: null } }, start: 'a' };
+  await req('POST', '/api/flows', two);
+  await hook(comment('c6', 'course?', 'u6', 'kabir')); await sleep(120);
+  check('first bubble sent as private reply', last().includes('"comment_id":"c6"') && last().includes('First!'));
+  await hook(dm('d11', 'u6', { text: 'ok' })); await sleep(120);
+  check('rest of flow resumes when they reply', last().includes('Second!') && last().includes('"id":"u6"'));
+
+  // ---- 7. delay + condition + random + AI ----
+  await req('PUT', '/api/settings', { ai: { apiKey: 'test', model: 'x', baseUrl: 'https://x' }, defaultReply: { mode: 'ai' } });
+  const complex = { name: 'Complex', enabled: true, trigger: { type: 'dm', keywords: ['vip'], match: 'contains' }, nodes: {
+    s: { id: 's', type: 'action', data: { addTags: ['vip'] }, next: 'c' },
+    c: { id: 'c', type: 'condition', data: { match: 'all', rules: [{ kind: 'tag', op: 'is', value: 'vip' }] }, yes: 'd', no: null },
+    d: { id: 'd', type: 'delay', data: { amount: 1, unit: 'seconds' }, next: 'r' },
+    r: { id: 'r', type: 'random', data: { variants: [{ id: 'v1', weight: 1, next: 'm' }, { id: 'v2', weight: 1, next: 'm' }] } },
+    m: { id: 'm', type: 'message', data: { text: 'VIP after delay {first_name}' }, next: 'ai' },
+    ai: { id: 'ai', type: 'ai', data: { prompt: '' } } }, start: 's' };
+  await req('POST', '/api/flows', complex);
+  await hook(dm('d12', 'u7', { text: 'vip access' })); await sleep(300);
+  check('delay holds the next step', !sends().some(l => l.includes('VIP after delay')));
+  await sleep(6500);
+  check('condition + randomizer + delayed message ran', sends().some(l => l.includes('VIP after delay')));
+  check('AI step replied', sends().some(l => l.includes('AI: vip access')));
+  await hook(dm('d13', 'u8', { text: 'random question about fonts' })); await sleep(200);
+  check('welcome wins for a new person', last().includes('What can I help you with'));
+  await hook(dm('d14', 'u8', { text: 'and another question' })); await sleep(200);
+  check('AI default reply when nothing matches', last().includes('AI: and another question'));
+
+  // ---- 8. broadcast to tagged people in 24h window ----
+  const est = (await req('POST', '/api/broadcasts/estimate', { tags: ['lead'], tagMatch: 'any' })).body.count;
+  check('broadcast audience = tagged & in window', est === 1);
+  await req('POST', '/api/broadcasts', { name: 'Drop', text: 'New kit {first_name}!', linkUrl: 'https://x.com/new', buttonTitle: 'Get it', tags: ['lead'] }); await sleep(300);
+  const bc = (await req('GET', '/api/broadcasts')).body[0];
+  check('broadcast sent', bc.status === 'sent' && bc.sent === 1 && last().includes('"id":"u2"'));
+
+  // ---- 9. unsubscribe & data deletion ----
+  await hook(dm('d15', 'u2', { text: 'STOP' })); await sleep(120);
+  check('STOP unsubscribes', (await req('GET', '/api/contacts/u2')).body.unsubscribed === true);
+  check('unsubscribed excluded from broadcasts', (await req('POST', '/api/broadcasts/estimate', { tags: ['lead'] })).body.count === 0);
+  await hook(dm('d16', 'u5', { text: 'delete my data' })); await sleep(120);
+  check('"delete my data" removes contact', (await req('GET', '/api/contacts/u5')).status === 404);
+
+  // ---- 10. dashboard, CSV, echo, signature ----
+  const ov = (await req('GET', '/api/overview')).body;
+  check('dashboard numbers', ov.totals.contacts >= 6 && ov.totals.sent14 > 10 && ov.totals.leads14 >= 3 && ov.totals.clicks14 >= 1);
+  const csv = (await req('GET', '/api/contacts.csv')).body;
+  check('CSV export has emails', typeof csv === 'string' && csv.includes('neha@studio.in'));
+  await hook({ object: 'instagram', entry: [{ messaging: [{ sender: { id: 'ME' }, recipient: { id: 'u4' }, message: { mid: 'e1', text: 'typed in IG app', is_echo: true } }] }] }); await sleep(100);
+  check('messages you send from the Instagram app appear in Live Chat', (await req('GET', '/api/contacts/u4')).body.messages.some(m => m.text === 'typed in IG app'));
+  check('web app served', String((await req('GET', '/')).body).includes('FlowDM'));
+  check('privacy page', String((await req('GET', '/privacy')).body).includes('Privacy Policy'));
+
+  srv.kill('SIGTERM');
+  console.log(fails ? `\n${fails} check(s) failed` : '\nAll checks passed 🎉');
+  process.exit(fails ? 1 : 0);
+})().catch(e => { console.error(e); srv.kill(); process.exit(1); });

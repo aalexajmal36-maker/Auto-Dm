@@ -1,0 +1,503 @@
+// FlowDM engine: turns Instagram events into flow runs.
+const store = require('./store');
+const ig = require('./ig');
+
+const DAY = 24 * 3600e3;
+const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+const PHONE_RE = /(\+?\d[\d\s-]{7,15}\d)/;
+const ownId = () => String((store.settings().ig && store.settings().ig.userId) || process.env.IG_USER_ID || '');
+const baseUrl = () => (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || store.settings().baseUrl || '').replace(/\/$/, '');
+const norm = s => String(s || '').toLowerCase().trim();
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const STEP_GAP = () => (ig.DRY() ? 0 : 900); // natural pause between bubbles
+
+// ---------------- contacts ----------------
+function getContact(id, extra = {}) {
+  id = String(id);
+  let c = store.contacts.get(id);
+  const isNew = !c;
+  if (!c) {
+    c = { id, username: '', name: '', pic: '', tags: [], fields: {}, messages: [], fired: [], firstSeen: new Date().toISOString(), unread: 0, paused: false, unsubscribed: false };
+    store.bumpDaily('contacts');
+  }
+  if (extra.username && !c.username) c.username = extra.username;
+  store.contacts.save(c);
+  return { c, isNew };
+}
+async function enrich(c) {
+  const p = await ig.profile(c.id);
+  if (p.username) c.username = p.username;
+  if (p.name) c.name = p.name;
+  if (p.profile_pic) c.pic = p.profile_pic;
+  if (typeof p.is_user_follow_business === 'boolean') c.follows = p.is_user_follow_business;
+  store.contacts.save(c);
+}
+function addMessage(c, m) {
+  c.messages = c.messages || [];
+  c.messages.push({ id: store.newId(), at: new Date().toISOString(), ...m });
+  if (c.messages.length > 150) c.messages.splice(0, c.messages.length - 150);
+  c.lastAt = new Date().toISOString();
+  c.lastText = (m.dir === 'out' ? 'You: ' : '') + (m.text || '[' + (m.kind || 'media') + ']');
+  store.contacts.save(c);
+}
+const inWindow = c => c.lastInbound && Date.now() - new Date(c.lastInbound).getTime() < DAY;
+
+// ---------------- text helpers ----------------
+function fill(text, c) {
+  const val = k => {
+    if (k === 'first_name') return (c.name || c.username || '').split(' ')[0];
+    if (k === 'name') return c.name || c.username || '';
+    if (k === 'username') return c.username ? '@' + c.username : '';
+    if (c.fields && c.fields[k] !== undefined) return String(c.fields[k]);
+    return '';
+  };
+  // an empty variable also drops the space before it: "Thanks {first_name}!" → "Thanks!"
+  return String(text || '').replace(/(\s?)\{(\w+)\}/g, (m, sp, k) => { const v = val(k); return v ? sp + v : ''; });
+}
+function keywordHit(trigger, text) {
+  if (trigger.match === 'any') return true;
+  const t = norm(text);
+  if (!t) return false;
+  return (trigger.keywords || []).some(k => {
+    const kw = norm(k);
+    if (!kw) return false;
+    if (trigger.match === 'exact') return t === kw;
+    const esc = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(^|[^\\p{L}\\p{N}])${esc}($|[^\\p{L}\\p{N}])`, 'iu').test(t);
+  });
+}
+function findFlow(type, text, mediaId) {
+  const list = store.flows.all().filter(f => f.enabled && f.trigger && f.trigger.type === type);
+  // specific-post automations win over "all posts"
+  list.sort((a, b) => (b.trigger.posts === 'specific') - (a.trigger.posts === 'specific'));
+  return list.find(f => {
+    const t = f.trigger;
+    if (type === 'comment' && t.posts === 'specific' && !(t.mediaIds || []).includes(String(mediaId))) return false;
+    if (['welcome', 'default', 'story_mention'].includes(type)) return true;
+    return keywordHit(t, text);
+  });
+}
+
+// ---------------- building Instagram messages ----------------
+function tracked(flowId, nodeId, btnId, url, c) {
+  const b = baseUrl();
+  return b ? `${b}/r/${flowId}/${nodeId}/${btnId}?c=${encodeURIComponent(c.id)}` : url;
+}
+function buildMessage(flow, node, c, { single } = {}) {
+  const d = node.data || {};
+  const text = fill(d.text, c).slice(0, 1000) || ' ';
+  const buttons = (d.buttons || []).filter(b => b.title).slice(0, 3).map(b => b.type === 'url'
+    ? { type: 'web_url', url: tracked(flow.id, node.id, b.id, fill(b.url, c), c), title: b.title.slice(0, 20) }
+    : { type: 'postback', title: b.title.slice(0, 20), payload: `B|${flow.id}|${node.id}|${b.id}` });
+  const out = [];
+  if (d.image && (buttons.length || single)) {
+    out.push({ attachment: { type: 'template', payload: { template_type: 'generic', elements: [{
+      title: text.slice(0, 80), subtitle: text.length > 80 ? text.slice(80, 160) : undefined, image_url: d.image,
+      buttons: buttons.length ? buttons : undefined,
+    }] } } });
+  } else {
+    if (d.image) out.push({ attachment: { type: 'image', payload: { url: d.image } } });
+    if (buttons.length) out.push({ attachment: { type: 'template', payload: { template_type: 'button', text: text.slice(0, 640), buttons } } });
+    else out.push({ text });
+  }
+  const quick = (d.quick || []).filter(q => q.title).slice(0, 13);
+  if (quick.length) {
+    const last = out[out.length - 1];
+    last.quick_replies = quick.map(q => ({ content_type: 'text', title: q.title.slice(0, 20), payload: `Q|${flow.id}|${node.id}|${q.id}` }));
+  }
+  return out;
+}
+
+// Sends one or more bubbles. In a comment context the very first bubble must be a private reply.
+async function deliver(c, msgs, ctx, meta) {
+  for (const m of msgs) {
+    let res;
+    if (ctx.commentId && !ctx.privateReplyUsed) {
+      res = await ig.send({ comment_id: ctx.commentId }, m);
+      ctx.privateReplyUsed = true;
+    } else {
+      res = await ig.send({ id: c.id }, m);
+    }
+    const text = m.text || (m.attachment && m.attachment.payload && (m.attachment.payload.text || (m.attachment.payload.elements || [{}])[0].title)) || '';
+    addMessage(c, { dir: 'out', text, kind: m.text ? 'text' : (m.attachment && m.attachment.type), mid: res && res.message_id, flowId: meta.flowId });
+    store.bumpDaily('sent');
+  }
+}
+
+// ---------------- the runner ----------------
+const SENDS = ['message', 'input', 'ai'];
+async function run(flow, nodeId, c, ctx = {}, depth = 0) {
+  if (!flow || !nodeId || depth > 40) return;
+  const node = flow.nodes && flow.nodes[nodeId];
+  if (!node) return;
+  if (c.paused && !ctx.force) return;
+
+  // After a private reply Instagram waits for the person to answer before we can send more.
+  if (ctx.privateReplyUsed && SENDS.includes(node.type)) {
+    c.session = { kind: 'resume', flowId: flow.id, nodeId, at: Date.now() };
+    store.contacts.save(c);
+    return;
+  }
+  if (depth > 0 && SENDS.includes(node.type)) await sleep(STEP_GAP());
+  const d = node.data || {};
+  flow.stats = flow.stats || {};
+  const save = () => store.flows.save(flow);
+
+  try {
+    switch (node.type) {
+      case 'message': {
+        const single = Boolean(ctx.commentId && !ctx.privateReplyUsed);
+        await deliver(c, buildMessage(flow, node, c, { single }), ctx, { flowId: flow.id });
+        flow.stats.sent = (flow.stats.sent || 0) + 1; save();
+        const waits = (d.buttons || []).some(b => b.type !== 'url' && b.title) || (d.quick || []).some(q => q.title);
+        if (!waits) return run(flow, node.next, c, ctx, depth + 1);
+        return;
+      }
+      case 'input': {
+        const msg = { text: fill(d.question, c) || 'Please reply 🙂' };
+        const quick = (d.quick || []).filter(q => q.title);
+        if (quick.length) msg.quick_replies = quick.map(q => ({ content_type: 'text', title: q.title.slice(0, 20), payload: `Q|${flow.id}|${node.id}|${q.id}` }));
+        await deliver(c, [msg], ctx, { flowId: flow.id });
+        c.session = { kind: 'input', flowId: flow.id, nodeId: node.id, tries: 0, at: Date.now() };
+        store.contacts.save(c);
+        return;
+      }
+      case 'condition': {
+        const results = [];
+        for (const r of d.rules || []) results.push(await checkRule(r, c));
+        const ok = !results.length ? true : (d.match === 'any' ? results.some(Boolean) : results.every(Boolean));
+        return run(flow, ok ? node.yes : node.no, c, ctx, depth + 1);
+      }
+      case 'action': {
+        c.tags = c.tags || [];
+        for (const t of d.addTags || []) if (t && !c.tags.includes(t)) c.tags.push(t);
+        c.tags = c.tags.filter(t => !(d.removeTags || []).includes(t));
+        if (d.fieldKey) { c.fields = c.fields || {}; c.fields[d.fieldKey] = fill(d.fieldValue, c); }
+        if (d.handoff) { c.paused = true; c.needsHuman = true; store.log('handoff', `${who(c)} wants to talk to a human`, { contactId: c.id }); }
+        if (d.unsubscribe) c.unsubscribed = true;
+        store.contacts.save(c);
+        const s = store.settings();
+        for (const t of d.addTags || []) if (t && !s.tags.includes(t)) s.tags.push(t);
+        store.settingsCol.save(s);
+        if (d.webhook) postWebhook(d.webhook, { event: 'flow_action', flow: flow.name, contact: publicContact(c) });
+        // after a hand-off, still finish this flow (e.g. "I'll reply personally soon"), then stay quiet
+        return run(flow, node.next, c, d.handoff ? { ...ctx, force: true } : ctx, depth + 1);
+      }
+      case 'delay': {
+        const mult = { seconds: 1e3, minutes: 60e3, hours: 3600e3, days: DAY }[d.unit || 'minutes'] || 60e3;
+        store.jobs.save({ id: store.newId(), at: Date.now() + Math.max(1, Number(d.amount) || 1) * mult, flowId: flow.id, nodeId: node.next, contactId: c.id, commentId: ctx.commentId, privateReplyUsed: ctx.privateReplyUsed });
+        return;
+      }
+      case 'random': {
+        const vs = (d.variants || []).filter(v => v.next);
+        if (!vs.length) return;
+        const total = vs.reduce((s, v) => s + (Number(v.weight) || 1), 0);
+        let r = Math.random() * total;
+        const pick = vs.find(v => (r -= (Number(v.weight) || 1)) < 0) || vs[0];
+        return run(flow, pick.next, c, ctx, depth + 1);
+      }
+      case 'ai': {
+        const reply = await aiReply(c, d.prompt);
+        if (reply) await deliver(c, [{ text: reply.slice(0, 1000) }], ctx, { flowId: flow.id });
+        return run(flow, node.next, c, ctx, depth + 1);
+      }
+      case 'goto': {
+        const target = store.flows.get(d.flowId);
+        if (target && target.id !== flow.id) return run(target, target.start, c, ctx, depth + 1);
+        return;
+      }
+      default: return;
+    }
+  } catch (e) {
+    store.log('error', `"${flow.name}" → ${who(c)}: ${e.message}`, { flowId: flow.id, contactId: c.id });
+  }
+}
+
+async function checkRule(r, c) {
+  const v = norm(r.value);
+  switch (r.kind) {
+    case 'tag': { const has = (c.tags || []).map(norm).includes(v); return r.op === 'not' ? !has : has; }
+    case 'field': {
+      const fv = norm(c.fields && c.fields[r.key]);
+      if (r.op === 'empty') return !fv;
+      if (r.op === 'filled') return Boolean(fv);
+      if (r.op === 'contains') return fv.includes(v);
+      return fv === v;
+    }
+    case 'follows': {
+      const f = await ig.isFollower(c.id);
+      if (f !== null) { c.follows = f; store.contacts.save(c); }
+      const val = f === null ? Boolean(c.follows) : f;
+      return r.op === 'not' ? !val : val;
+    }
+    default: return false;
+  }
+}
+
+async function startFlow(flow, c, ctx = {}) {
+  if (!flow || !flow.start) return;
+  flow.stats = flow.stats || {};
+  flow.stats.runs = (flow.stats.runs || 0) + 1;
+  store.flows.save(flow);
+  store.log('run', `"${flow.name}" started for ${who(c)}${ctx.reason ? ' (' + ctx.reason + ')' : ''}`, { flowId: flow.id, contactId: c.id });
+  await run(flow, flow.start, c, ctx);
+}
+
+// ---------------- AI ----------------
+async function aiReply(c, prompt) {
+  const ai = store.settings().ai || {};
+  if (!ai.apiKey) { store.log('error', 'AI step skipped: add an AI API key in Settings'); return ''; }
+  const history = (c.messages || []).slice(-12).map(m => ({ role: m.dir === 'in' ? 'user' : 'assistant', content: m.text || '' })).filter(m => m.content);
+  const system = [ai.instructions, prompt, 'You are replying in Instagram DMs. Be brief (under 80 words), friendly and human. Reply in the same language the person uses.'].filter(Boolean).join('\n\n');
+  if (ig.DRY() && ai.apiKey === 'test') return 'AI: ' + ((history.filter(m => m.role === 'user').pop() || {}).content || '');
+  try {
+    const r = await fetch(ai.baseUrl.replace(/\/$/, '') + '/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + ai.apiKey },
+      body: JSON.stringify({ model: ai.model, messages: [{ role: 'system', content: system }, ...history], max_tokens: 300 }),
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error((j.error && j.error.message) || 'HTTP ' + r.status);
+    return (j.choices && j.choices[0] && j.choices[0].message.content || '').trim();
+  } catch (e) { store.log('error', 'AI reply failed: ' + e.message); return ''; }
+}
+
+// ---------------- helpers ----------------
+const who = c => c.username ? '@' + c.username : (c.name || c.id);
+const publicContact = c => ({ id: c.id, username: c.username, name: c.name, tags: c.tags, fields: c.fields, follows: c.follows });
+function postWebhook(url, body) {
+  fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .catch(e => store.log('error', 'Webhook failed: ' + e.message));
+}
+
+// ---------------- incoming: comments ----------------
+async function onComment(v) {
+  const fromId = v.from && String(v.from.id);
+  if (!v.id || !fromId || fromId === ownId()) return;
+  if (!store.once('c:' + v.id)) return;
+  const mediaId = v.media && String(v.media.id);
+  const { c, isNew } = getContact(fromId, { username: v.from.username });
+  store.bumpDaily('comments');
+  const flow = findFlow('comment', v.text, mediaId);
+  if (!flow) return;
+  const key = `${flow.id}:${mediaId}`;
+  c.fired = c.fired || [];
+  if (flow.trigger.oncePerUser !== false && c.fired.includes(key)) {
+    store.log('skip', `${who(c)} already got "${flow.name}" on this post`, { flowId: flow.id }); return;
+  }
+  c.fired.push(key); if (c.fired.length > 300) c.fired.splice(0, 100);
+  store.contacts.save(c);
+  if (isNew) enrich(c).catch(() => {});
+
+  const replies = (flow.trigger.publicReplies || []).filter(Boolean);
+  const ctx = { commentId: v.id, reason: `comment: "${(v.text || '').slice(0, 60)}"` };
+  await startFlow(flow, c, ctx);
+  if (replies.length) {
+    try { await ig.replyToComment(v.id, fill(replies[Math.floor(Math.random() * replies.length)], c)); store.bumpDaily('commentReplies'); }
+    catch (e) { store.log('error', 'Public comment reply failed: ' + e.message, { flowId: flow.id }); }
+  }
+}
+
+// ---------------- incoming: DMs, buttons, story replies ----------------
+async function onMessaging(ev) {
+  const senderId = ev.sender && String(ev.sender.id);
+  const recipientId = ev.recipient && String(ev.recipient.id);
+  const msg = ev.message;
+
+  // Echo = a message sent from our account (by this app or by you in the Instagram app)
+  if (msg && msg.is_echo) {
+    const c = recipientId && store.contacts.get(recipientId);
+    if (c && msg.mid && !(c.messages || []).some(m => m.mid === msg.mid)) {
+      if (store.once('m:' + msg.mid)) addMessage(c, { dir: 'out', text: msg.text || '', kind: msg.text ? 'text' : 'media', mid: msg.mid, manual: true });
+    }
+    return;
+  }
+  if (!senderId || senderId === ownId()) return;
+  if (msg && (msg.is_deleted || msg.is_unsupported)) return;
+  const dedupeId = (msg && msg.mid) || (ev.postback && ev.postback.mid) || null;
+  if (dedupeId && !store.once('m:' + dedupeId)) return;
+  if (!msg && !ev.postback) return; // reads, reactions etc.
+
+  const { c, isNew } = getContact(senderId);
+  c.lastInbound = new Date().toISOString();
+  c.unread = (c.unread || 0) + 1;
+  if (isNew || !c.username) await enrich(c).catch(() => {});
+
+  const text = msg ? (msg.text || '') : (ev.postback.title || '');
+  const isMention = msg && (msg.attachments || []).some(a => a.type === 'story_mention');
+  const storyReply = msg && msg.reply_to && msg.reply_to.story;
+  addMessage(c, { dir: 'in', text: isMention ? '📣 Mentioned you in their story' : text, kind: isMention ? 'story_mention' : (storyReply ? 'story_reply' : (msg && msg.attachments ? 'media' : 'text')), mid: dedupeId });
+  store.bumpDaily('received');
+
+  // Data deletion request (promised on the privacy page)
+  if (msg && /^delete my data$/i.test(text.trim())) {
+    store.contacts.remove(c.id);
+    store.log('system', `Deleted all data for ${who(c)} at their request`);
+    await ig.send({ id: c.id }, { text: 'Done ✅ We deleted everything we had stored about you.' }).catch(() => {});
+    return;
+  }
+  // Unsubscribe / resubscribe
+  if (msg && /^(stop|unsubscribe)$/i.test(text.trim())) {
+    c.unsubscribed = true; store.contacts.save(c);
+    await ig.send({ id: c.id }, { text: "You're unsubscribed from updates. Send START anytime to join again." }).catch(() => {});
+    return;
+  }
+  if (msg && /^start$/i.test(text.trim()) && c.unsubscribed) { c.unsubscribed = false; store.contacts.save(c); }
+
+  if (c.paused) return; // a human has taken over this chat
+
+  // Button taps / quick replies / ice breakers
+  const payload = (ev.postback && ev.postback.payload) || (msg && msg.quick_reply && msg.quick_reply.payload) || '';
+  if (payload) {
+    const [kind, flowId, nodeId, id] = payload.split('|');
+    const flow = store.flows.get(flowId);
+    if (kind === 'IB' && flow) return startFlow(flow, c, { reason: 'conversation starter' });
+    if (flow && flow.nodes && flow.nodes[nodeId]) {
+      const node = flow.nodes[nodeId];
+      if (node.type === 'input') return answerInput(flow, node, c, text);
+      const item = [...(node.data.buttons || []), ...(node.data.quick || [])].find(b => b.id === id);
+      c.session = null; store.contacts.save(c);
+      flow.stats = flow.stats || {}; flow.stats.clicks = (flow.stats.clicks || 0) + 1; store.flows.save(flow);
+      bumpNodeClick(flow, nodeId, id);
+      store.bumpDaily('clicks');
+      if (item && item.next) return run(flow, item.next, c, {}, 1);
+      return;
+    }
+  }
+
+  // Waiting for something from this person?
+  const s = c.session;
+  if (s && Date.now() - s.at < 7 * DAY) {
+    const flow = store.flows.get(s.flowId);
+    if (flow && s.kind === 'resume') { c.session = null; store.contacts.save(c); return run(flow, s.nodeId, c, {}, 1); }
+    if (flow && s.kind === 'input') return answerInput(flow, flow.nodes[s.nodeId], c, text);
+  }
+
+  // Which automation fits?
+  let flow = null, reason = '';
+  if (isMention) { flow = findFlow('story_mention'); reason = 'story mention'; }
+  else if (storyReply) { flow = findFlow('story_reply', text); reason = 'story reply'; }
+  else { flow = findFlow('dm', text); reason = `DM: "${text.slice(0, 60)}"`; }
+  if (!flow && isNew) { flow = findFlow('welcome'); reason = 'first message'; }
+  if (!flow && !isMention) {
+    const last = c.lastDefaultAt ? Date.now() - c.lastDefaultAt : Infinity;
+    if (last > 12 * 3600e3) {
+      const ds = store.settings().defaultReply || {};
+      const df = findFlow('default');
+      if (df) { flow = df; reason = 'default reply'; }
+      else if (ds.mode === 'ai' && store.settings().ai && store.settings().ai.apiKey) {
+        c.lastDefaultAt = Date.now(); store.contacts.save(c);
+        const reply = await aiReply(c, '');
+        if (reply) await deliver(c, [{ text: reply }], {}, { flowId: 'ai' });
+        return;
+      }
+      if (flow) { c.lastDefaultAt = Date.now(); store.contacts.save(c); }
+    }
+  }
+  if (flow) return startFlow(flow, c, { reason });
+}
+
+function bumpNodeClick(flow, nodeId, btnId) {
+  const n = flow.nodes[nodeId];
+  if (!n) return;
+  n.clicks = n.clicks || {};
+  n.clicks[btnId] = (n.clicks[btnId] || 0) + 1;
+  store.flows.save(flow);
+}
+
+async function answerInput(flow, node, c, text) {
+  if (!node) { c.session = null; store.contacts.save(c); return; }
+  const d = node.data || {};
+  let value = String(text || '').trim();
+  let ok = Boolean(value);
+  if (d.kind === 'email') { const m = value.match(EMAIL_RE); ok = Boolean(m); if (m) value = m[0].toLowerCase(); }
+  else if (d.kind === 'phone') { const m = value.match(PHONE_RE); ok = Boolean(m); if (m) value = m[0].replace(/[\s-]/g, ''); }
+  else if (d.kind === 'number') { const m = value.match(/-?\d+(\.\d+)?/); ok = Boolean(m); if (m) value = m[0]; }
+  const tries = (c.session && c.session.tries) || 0;
+  if (!ok && tries < 1) {
+    c.session = { kind: 'input', flowId: flow.id, nodeId: node.id, tries: tries + 1, at: Date.now() };
+    store.contacts.save(c);
+    const retry = d.retry || (d.kind === 'email' ? "Hmm, that doesn't look like an email 🤔 Try again like name@example.com" : d.kind === 'phone' ? 'Please send a valid phone number 📱' : 'Please try again 🙂');
+    await deliver(c, [{ text: fill(retry, c) }], {}, { flowId: flow.id }).catch(e => store.log('error', e.message));
+    return;
+  }
+  c.session = null;
+  if (ok && d.field) {
+    c.fields = c.fields || {};
+    c.fields[d.field] = value;
+    const s = store.settings();
+    if (!s.fields.includes(d.field)) { s.fields.push(d.field); store.settingsCol.save(s); }
+    store.bumpDaily('leads');
+    flow.stats = flow.stats || {}; flow.stats.inputs = (flow.stats.inputs || 0) + 1; store.flows.save(flow);
+    store.log('lead', `${who(c)} shared ${d.field}: ${value}`, { flowId: flow.id, contactId: c.id });
+    const hook = store.settings().webhookUrl;
+    if (hook) postWebhook(hook, { event: 'field_saved', field: d.field, value, flow: flow.name, contact: publicContact(c) });
+  }
+  store.contacts.save(c);
+  return run(flow, node.next, c, {}, 1);
+}
+
+// ---------------- webhook entry ----------------
+async function handleWebhook(body) {
+  if (!body || (body.object !== 'instagram' && body.object !== 'page')) return;
+  for (const entry of body.entry || []) {
+    for (const ch of entry.changes || []) {
+      if (ch.field === 'comments' || ch.field === 'live_comments') await onComment(ch.value || {}).catch(e => store.log('error', 'Comment handler: ' + e.message));
+    }
+    for (const ev of entry.messaging || []) await onMessaging(ev).catch(e => store.log('error', 'Message handler: ' + e.message));
+  }
+}
+
+// ---------------- delayed steps ----------------
+let ticking = false;
+async function tick() {
+  if (ticking) return; ticking = true;
+  try {
+    const due = store.jobs.all().filter(j => j.at <= Date.now());
+    for (const j of due) {
+      store.jobs.remove(j.id);
+      const flow = store.flows.get(j.flowId), c = store.contacts.get(j.contactId);
+      if (flow && c) await run(flow, j.nodeId, c, { commentId: j.commentId, privateReplyUsed: j.privateReplyUsed }, 1);
+    }
+  } finally { ticking = false; }
+}
+setInterval(() => tick().catch(() => {}), 5000).unref();
+
+// ---------------- broadcasts ----------------
+function audience(b) {
+  return store.contacts.all().filter(c => {
+    if (c.unsubscribed || !inWindow(c)) return false;
+    const tags = b.tags || [];
+    if (!tags.length) return true;
+    return b.tagMatch === 'all' ? tags.every(t => (c.tags || []).includes(t)) : tags.some(t => (c.tags || []).includes(t));
+  });
+}
+async function sendBroadcast(b) {
+  const list = audience(b);
+  b.status = 'sending'; b.total = list.length; b.sent = 0; b.failed = 0; b.startedAt = new Date().toISOString();
+  store.broadcasts.save(b);
+  const flow = b.flowId ? store.flows.get(b.flowId) : null;
+  for (const c of list) {
+    try {
+      if (flow) await run(flow, flow.start, c, { force: false });
+      else {
+        const node = { id: 'b_' + b.id, type: 'message', data: { text: b.text, image: b.image, buttons: b.linkUrl ? [{ id: 'l', type: 'url', title: b.buttonTitle || 'Open', url: b.linkUrl }] : [] } };
+        await deliver(c, buildMessage({ id: 'broadcast' }, node, c), {}, { flowId: 'broadcast' });
+      }
+      b.sent++;
+    } catch (e) { b.failed++; store.log('error', `Broadcast to ${who(c)} failed: ${e.message}`); }
+    store.broadcasts.save(b);
+    await sleep(ig.DRY() ? 0 : 350);
+  }
+  b.status = 'sent'; b.finishedAt = new Date().toISOString();
+  store.broadcasts.save(b);
+  store.log('broadcast', `Broadcast "${b.name}" sent to ${b.sent} people`);
+}
+
+// Manual message from Live Chat
+async function sendManual(c, text) {
+  await deliver(c, [{ text }], {}, { flowId: 'manual' });
+  c.unread = 0; store.contacts.save(c);
+}
+
+module.exports = { handleWebhook, startFlow, sendBroadcast, audience, sendManual, inWindow, keywordHit, tick, bumpNodeClick, fill };

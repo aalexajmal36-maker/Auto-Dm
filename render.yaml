@@ -1,0 +1,19 @@
+# One-click deploy on Render (free). Render will ask you for the values marked sync: false.
+services:
+  - type: web
+    name: flowdm
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: MONGODB_URI
+        sync: false
+      - key: IG_APP_ID
+        sync: false
+      - key: IG_APP_SECRET
+        sync: false
+      - key: NODE_VERSION
+        value: "20"

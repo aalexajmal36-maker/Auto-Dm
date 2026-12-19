@@ -1,0 +1,338 @@
+require('dotenv').config();
+const express = require('express');
+const cookieParser = require('cookie-parser');
+const crypto = require('crypto');
+const path = require('path');
+const store = require('./store');
+const ig = require('./ig');
+const engine = require('./engine');
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+app.set('trust proxy', true);
+app.use(express.json({ limit: '3mb', verify: (req, _res, buf) => { req.rawBody = buf; } }));
+
+// Remember our public address (used for tracked links and the Instagram login redirect)
+app.use((req, _res, next) => {
+  const host = req.get('host');
+  if (host && !/localhost|127\.0\.0\.1/.test(host) && store.settings()) {
+    const url = `${req.protocol}://${host}`;
+    if (store.settings().baseUrl !== url) { const s = store.settings(); s.baseUrl = url; store.settingsCol.save(s); }
+  }
+  next();
+});
+const baseUrl = req => (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+
+// ===================== Instagram webhook =====================
+const verifyToken = () => process.env.WEBHOOK_VERIFY_TOKEN || store.settings().verifyToken;
+app.get('/webhook', (req, res) => {
+  if (req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === verifyToken()) {
+    store.log('system', 'Webhook verified by Meta ✅');
+    return res.status(200).send(req.query['hub.challenge']);
+  }
+  res.sendStatus(403);
+});
+function signatureOk(req) {
+  const secret = process.env.IG_APP_SECRET;
+  if (!secret) return true;
+  const sig = req.get('x-hub-signature-256') || '';
+  const exp = 'sha256=' + crypto.createHmac('sha256', secret).update(req.rawBody || '').digest('hex');
+  return sig.length === exp.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(exp));
+}
+app.post('/webhook', (req, res) => {
+  if (!signatureOk(req)) { store.log('error', 'Rejected a webhook with a bad signature'); return res.sendStatus(401); }
+  res.sendStatus(200);
+  engine.handleWebhook(req.body).catch(e => store.log('error', 'Webhook crashed: ' + e.message));
+});
+
+// ===================== Tracked links =====================
+app.get('/r/:flowId/:nodeId/:btnId', (req, res) => {
+  const flow = store.flows.get(req.params.flowId);
+  const node = flow && flow.nodes && flow.nodes[req.params.nodeId];
+  const btn = node && (node.data.buttons || []).find(b => b.id === req.params.btnId);
+  if (!btn || !btn.url) return res.status(404).send('Link not found');
+  flow.stats = flow.stats || {}; flow.stats.clicks = (flow.stats.clicks || 0) + 1;
+  engine.bumpNodeClick(flow, node.id, btn.id);
+  store.bumpDaily('clicks');
+  const c = req.query.c && store.contacts.get(String(req.query.c));
+  if (c && btn.tag) { c.tags = c.tags || []; if (!c.tags.includes(btn.tag)) c.tags.push(btn.tag); store.contacts.save(c); }
+  res.redirect(302, c ? engine.fill(btn.url, c) : btn.url);
+});
+
+// ===================== Auth =====================
+const secret = () => store.settings().sessionSecret;
+const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
+function passwordOk(pw) {
+  if (process.env.ADMIN_PASSWORD) {
+    const a = Buffer.from(String(pw)), b = Buffer.from(process.env.ADMIN_PASSWORD);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+  const s = store.settings();
+  return Boolean(s.passwordHash) && hashPw(String(pw), s.passwordSalt) === s.passwordHash;
+}
+const needsSetup = () => !process.env.ADMIN_PASSWORD && !store.settings().passwordHash;
+const sessionValue = () => crypto.createHmac('sha256', secret()).update('admin:' + (process.env.ADMIN_PASSWORD || store.settings().passwordHash || '')).digest('hex');
+app.use((req, _res, next) => cookieParser(secret())(req, _res, next));
+const loggedIn = req => req.signedCookies && req.signedCookies.fdm === sessionValue();
+function setSession(req, res) {
+  res.cookie('fdm', sessionValue(), { signed: true, httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 60 * 864e5 });
+}
+function auth(req, res, next) { if (loggedIn(req)) return next(); res.status(401).json({ error: 'Please log in' }); }
+
+app.get('/api/auth/status', (req, res) => res.json({ needsSetup: needsSetup(), loggedIn: loggedIn(req) }));
+app.post('/api/auth/setup', (req, res) => {
+  if (!needsSetup()) return res.status(400).json({ error: 'Already set up' });
+  const pw = String(req.body.password || '');
+  if (pw.length < 6) return res.status(400).json({ error: 'Use at least 6 characters' });
+  const s = store.settings();
+  s.passwordSalt = crypto.randomBytes(16).toString('hex');
+  s.passwordHash = hashPw(pw, s.passwordSalt);
+  store.settingsCol.save(s);
+  setSession(req, res); res.json({ ok: true });
+});
+const attempts = new Map();
+app.post('/api/auth/login', (req, res) => {
+  const ip = req.ip, a = attempts.get(ip) || { n: 0, t: Date.now() };
+  if (Date.now() - a.t > 15 * 60e3) { a.n = 0; a.t = Date.now(); }
+  if (a.n >= 10) return res.status(429).json({ error: 'Too many tries. Wait 15 minutes.' });
+  if (!passwordOk(req.body.password || '')) { a.n++; attempts.set(ip, a); return res.status(401).json({ error: 'Wrong password' }); }
+  attempts.delete(ip); setSession(req, res); res.json({ ok: true });
+});
+app.post('/api/auth/logout', (_req, res) => { res.clearCookie('fdm'); res.json({ ok: true }); });
+
+// ===================== Overview / analytics =====================
+app.get('/api/overview', auth, (_req, res) => {
+  const days = [];
+  for (let i = 13; i >= 0; i--) {
+    const day = new Date(Date.now() + 5.5 * 3600e3 - i * 864e5).toISOString().slice(0, 10);
+    days.push({ day, ...(store.daily.get(day) || {}) });
+  }
+  const sum = k => days.reduce((s, d) => s + (d[k] || 0), 0);
+  const contacts = store.contacts.all();
+  const flows = store.flows.all().map(f => ({ id: f.id, name: f.name, enabled: f.enabled, type: f.trigger && f.trigger.type, ...(f.stats || {}) }))
+    .sort((a, b) => (b.runs || 0) - (a.runs || 0)).slice(0, 6);
+  res.json({
+    totals: {
+      contacts: contacts.length, active24h: contacts.filter(engine.inWindow).length,
+      sent14: sum('sent'), clicks14: sum('clicks'), leads14: sum('leads'), comments14: sum('comments'), newContacts14: sum('contacts'),
+      needsHuman: contacts.filter(c => c.needsHuman).length, unread: contacts.filter(c => c.unread > 0).length,
+    },
+    days, flows, connected: connection(),
+    logs: store.logs.all().sort((a, b) => b.at.localeCompare(a.at)).slice(0, 12),
+  });
+});
+app.get('/api/logs', auth, (_req, res) => res.json(store.logs.all().sort((a, b) => b.at.localeCompare(a.at)).slice(0, 300)));
+
+// ===================== Automations (flows) =====================
+function cleanFlow(b, old = {}) {
+  const list = v => (Array.isArray(v) ? v : String(v || '').split(/[,\n]/)).map(s => String(s).trim()).filter(Boolean);
+  const t = b.trigger || old.trigger || {};
+  return {
+    ...old,
+    name: String(b.name ?? old.name ?? 'Untitled automation').slice(0, 100),
+    enabled: b.enabled !== undefined ? Boolean(b.enabled) : (old.enabled ?? false),
+    folder: String(b.folder ?? old.folder ?? ''),
+    trigger: {
+      type: ['comment', 'dm', 'story_reply', 'story_mention', 'welcome', 'default', 'none'].includes(t.type) ? t.type : 'none',
+      keywords: list(t.keywords), match: ['contains', 'exact', 'any'].includes(t.match) ? t.match : 'contains',
+      posts: t.posts === 'specific' ? 'specific' : 'all', mediaIds: list(t.mediaIds),
+      publicReplies: (Array.isArray(t.publicReplies) ? t.publicReplies : String(t.publicReplies || '').split('\n')).map(x => String(x).trim()).filter(Boolean).slice(0, 20),
+      oncePerUser: t.oncePerUser !== false,
+    },
+    nodes: b.nodes && typeof b.nodes === 'object' ? b.nodes : (old.nodes || {}),
+    start: b.start !== undefined ? b.start : old.start,
+    triggerPos: b.triggerPos || old.triggerPos,
+    updatedAt: new Date().toISOString(),
+  };
+}
+app.get('/api/flows', auth, (_req, res) => res.json(store.flows.all().sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))));
+app.get('/api/flows/:id', auth, (req, res) => { const f = store.flows.get(req.params.id); f ? res.json(f) : res.sendStatus(404); });
+app.post('/api/flows', auth, (req, res) => res.json(store.flows.save({ id: store.newId(), createdAt: new Date().toISOString(), stats: {}, ...cleanFlow(req.body) })));
+app.put('/api/flows/:id', auth, (req, res) => {
+  const old = store.flows.get(req.params.id);
+  if (!old) return res.sendStatus(404);
+  res.json(store.flows.save(cleanFlow(req.body, old)));
+});
+app.post('/api/flows/:id/duplicate', auth, (req, res) => {
+  const old = store.flows.get(req.params.id);
+  if (!old) return res.sendStatus(404);
+  const copy = JSON.parse(JSON.stringify(old));
+  copy.id = store.newId(); copy.name = old.name + ' (copy)'; copy.enabled = false; copy.stats = {}; copy.createdAt = copy.updatedAt = new Date().toISOString();
+  res.json(store.flows.save(copy));
+});
+app.delete('/api/flows/:id', auth, (req, res) => { store.flows.remove(req.params.id); res.json({ ok: true }); });
+app.post('/api/flows/:id/send', auth, async (req, res) => {
+  const f = store.flows.get(req.params.id), c = store.contacts.get(String(req.body.contactId));
+  if (!f || !c) return res.status(404).json({ error: 'Not found' });
+  if (!engine.inWindow(c)) return res.status(400).json({ error: 'Instagram only allows messages within 24 hours of their last message.' });
+  engine.startFlow(f, c, { reason: 'sent manually', force: true }); res.json({ ok: true });
+});
+
+// ===================== Contacts & Live chat =====================
+const slim = c => ({ id: c.id, username: c.username, name: c.name, pic: c.pic, tags: c.tags || [], fields: c.fields || {}, follows: c.follows, firstSeen: c.firstSeen, lastAt: c.lastAt, lastInbound: c.lastInbound, lastText: c.lastText, unread: c.unread || 0, paused: !!c.paused, needsHuman: !!c.needsHuman, unsubscribed: !!c.unsubscribed, inWindow: engine.inWindow(c) });
+app.get('/api/contacts', auth, (req, res) => {
+  const q = String(req.query.q || '').toLowerCase(), tag = req.query.tag, filter = req.query.filter;
+  let list = store.contacts.all();
+  if (q) list = list.filter(c => [c.username, c.name, ...(Object.values(c.fields || {}))].some(v => String(v || '').toLowerCase().includes(q)));
+  if (tag) list = list.filter(c => (c.tags || []).includes(tag));
+  if (filter === 'unread') list = list.filter(c => c.unread > 0);
+  if (filter === 'human') list = list.filter(c => c.needsHuman || c.paused);
+  if (filter === 'chats') list = list.filter(c => (c.messages || []).length);
+  const sort = req.query.sort === 'new' ? 'firstSeen' : 'lastAt';
+  list.sort((a, b) => String(b[sort] || '').localeCompare(String(a[sort] || '')));
+  const page = Math.max(0, Number(req.query.page) || 0), size = 50;
+  res.json({ total: list.length, items: list.slice(page * size, page * size + size).map(slim) });
+});
+app.get('/api/contacts.csv', auth, (_req, res) => {
+  const fields = store.settings().fields || [];
+  const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows = [['instagram_id', 'username', 'name', 'tags', 'follows_you', 'first_seen', 'last_message', ...fields],
+    ...store.contacts.all().map(c => [c.id, c.username, c.name, (c.tags || []).join('; '), c.follows ?? '', c.firstSeen, c.lastInbound || '', ...fields.map(f => (c.fields || {})[f])])];
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="flowdm-contacts.csv"');
+  res.send('\ufeff' + rows.map(r => r.map(esc).join(',')).join('\n'));
+});
+app.get('/api/contacts/:id', auth, (req, res) => {
+  const c = store.contacts.get(req.params.id);
+  if (!c) return res.sendStatus(404);
+  res.json({ ...slim(c), messages: c.messages || [] });
+});
+app.patch('/api/contacts/:id', auth, (req, res) => {
+  const c = store.contacts.get(req.params.id);
+  if (!c) return res.sendStatus(404);
+  const b = req.body;
+  if (Array.isArray(b.tags)) {
+    c.tags = [...new Set(b.tags.map(String).filter(Boolean))];
+    const s = store.settings(); c.tags.forEach(t => { if (!s.tags.includes(t)) s.tags.push(t); }); store.settingsCol.save(s);
+  }
+  if (b.fields && typeof b.fields === 'object') c.fields = b.fields;
+  if (b.paused !== undefined) { c.paused = Boolean(b.paused); if (!c.paused) c.needsHuman = false; }
+  if (b.unsubscribed !== undefined) c.unsubscribed = Boolean(b.unsubscribed);
+  if (b.read) c.unread = 0;
+  store.contacts.save(c);
+  res.json(slim(c));
+});
+app.delete('/api/contacts/:id', auth, (req, res) => { store.contacts.remove(req.params.id); res.json({ ok: true }); });
+app.post('/api/contacts/:id/send', auth, async (req, res) => {
+  const c = store.contacts.get(req.params.id);
+  const text = String(req.body.text || '').trim();
+  if (!c || !text) return res.status(400).json({ error: 'Nothing to send' });
+  if (!engine.inWindow(c)) return res.status(400).json({ error: 'The 24-hour window is closed. Instagram only lets you reply within 24 hours of their last message.' });
+  try { await engine.sendManual(c, text.slice(0, 1000)); res.json({ ok: true }); }
+  catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ===================== Broadcasts =====================
+app.get('/api/broadcasts', auth, (_req, res) => res.json(store.broadcasts.all().sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))));
+app.post('/api/broadcasts/estimate', auth, (req, res) => res.json({ count: engine.audience(req.body).length }));
+app.post('/api/broadcasts', auth, (req, res) => {
+  const b = req.body;
+  if (!b.flowId && !String(b.text || '').trim()) return res.status(400).json({ error: 'Write a message or pick an automation' });
+  const bc = store.broadcasts.save({ id: store.newId(), createdAt: new Date().toISOString(), name: String(b.name || 'Broadcast').slice(0, 80), text: String(b.text || ''), image: b.image || '', linkUrl: b.linkUrl || '', buttonTitle: b.buttonTitle || '', flowId: b.flowId || '', tags: b.tags || [], tagMatch: b.tagMatch === 'all' ? 'all' : 'any', status: 'queued' });
+  engine.sendBroadcast(bc).catch(e => store.log('error', 'Broadcast failed: ' + e.message));
+  res.json(bc);
+});
+
+// ===================== Settings & Instagram connection =====================
+function connection() {
+  const i = store.settings().ig || {};
+  return { connected: Boolean(i.token || process.env.IG_ACCESS_TOKEN), username: i.username || '', pic: i.pic || '', userId: i.userId || process.env.IG_USER_ID || '', expiresAt: i.expiresAt || null, oauthReady: Boolean(process.env.IG_APP_ID && process.env.IG_APP_SECRET), dryRun: ig.DRY() };
+}
+app.get('/api/settings', auth, (req, res) => {
+  const s = store.settings();
+  res.json({
+    connection: connection(), verifyToken: verifyToken(), webhookUrl: s.webhookUrl || '',
+    callbackUrl: baseUrl(req) + '/webhook', redirectUrl: baseUrl(req) + '/auth/instagram/callback', privacyUrl: baseUrl(req) + '/privacy', deletionUrl: baseUrl(req) + '/data-deletion',
+    ai: { ...s.ai, apiKey: s.ai.apiKey ? '••••' + s.ai.apiKey.slice(-4) : '' },
+    defaultReply: s.defaultReply, tags: s.tags, fields: s.fields, iceBreakers: s.iceBreakers,
+    passwordFromEnv: Boolean(process.env.ADMIN_PASSWORD),
+  });
+});
+app.put('/api/settings', auth, (req, res) => {
+  const s = store.settings(), b = req.body;
+  if (b.ai) {
+    s.ai = { ...s.ai, enabled: Boolean(b.ai.enabled), baseUrl: b.ai.baseUrl || s.ai.baseUrl, model: b.ai.model || s.ai.model, instructions: String(b.ai.instructions || '').slice(0, 4000) };
+    if (b.ai.apiKey && !b.ai.apiKey.startsWith('••••')) s.ai.apiKey = b.ai.apiKey.trim();
+    if (b.ai.apiKey === '') s.ai.apiKey = '';
+  }
+  if (b.defaultReply) s.defaultReply = { mode: ['none', 'ai'].includes(b.defaultReply.mode) ? b.defaultReply.mode : 'none' };
+  if (b.webhookUrl !== undefined) s.webhookUrl = String(b.webhookUrl).trim();
+  if (Array.isArray(b.tags)) s.tags = [...new Set(b.tags.map(String).filter(Boolean))];
+  if (Array.isArray(b.fields)) s.fields = [...new Set(b.fields.map(x => String(x).trim().replace(/\s+/g, '_').toLowerCase()).filter(Boolean))];
+  if (b.newPassword && !process.env.ADMIN_PASSWORD) {
+    if (String(b.newPassword).length < 6) return res.status(400).json({ error: 'Password needs 6+ characters' });
+    s.passwordSalt = crypto.randomBytes(16).toString('hex'); s.passwordHash = hashPw(String(b.newPassword), s.passwordSalt);
+    store.settingsCol.save(s); setSession(req, res);
+  }
+  store.settingsCol.save(s);
+  res.json({ ok: true });
+});
+app.post('/api/settings/icebreakers', auth, async (req, res) => {
+  const items = (req.body.items || []).filter(i => i.question && i.flowId).slice(0, 4);
+  const s = store.settings(); s.iceBreakers = items; store.settingsCol.save(s);
+  try { await ig.setIceBreakers(items); res.json({ ok: true }); }
+  catch (e) { res.status(400).json({ error: 'Saved, but Instagram said: ' + e.message }); }
+});
+async function connectWithToken(token, expiresAt) {
+  const m = await ig.me(token);
+  const s = store.settings();
+  s.ig = { token, expiresAt: expiresAt || Date.now() + 55 * 864e5, userId: String(m.user_id || m.id), username: m.username, name: m.name, pic: m.profile_picture_url || '' };
+  store.settingsCol.save(s);
+  try { await ig.subscribe(token); } catch (e) { store.log('error', 'Could not subscribe to webhooks: ' + e.message); }
+  store.log('system', `Connected Instagram @${m.username} ✅`);
+  return s.ig;
+}
+app.post('/api/settings/token', auth, async (req, res) => {
+  try { const i = await connectWithToken(String(req.body.token || '').trim()); res.json({ ok: true, username: i.username }); }
+  catch (e) { res.status(400).json({ error: 'Token did not work: ' + e.message }); }
+});
+app.post('/api/settings/disconnect', auth, (_req, res) => { const s = store.settings(); s.ig = {}; store.settingsCol.save(s); res.json({ ok: true }); });
+app.get('/api/media', auth, async (_req, res) => {
+  try { res.json(await ig.listMedia()); } catch (e) { res.status(400).json({ error: e.message, data: [] }); }
+});
+
+// "Connect Instagram" button → Instagram login → back here
+app.get('/auth/instagram', (req, res) => {
+  if (!loggedIn(req)) return res.redirect('/');
+  if (!process.env.IG_APP_ID || !process.env.IG_APP_SECRET) return res.redirect('/#/settings?err=' + encodeURIComponent('Add IG_APP_ID and IG_APP_SECRET in your hosting settings first.'));
+  const state = crypto.randomBytes(12).toString('hex');
+  res.cookie('fdm_state', state, { signed: true, httpOnly: true, sameSite: 'lax', maxAge: 10 * 60e3 });
+  res.redirect(ig.authUrl(baseUrl(req) + '/auth/instagram/callback', state));
+});
+app.get('/auth/instagram/callback', async (req, res) => {
+  if (!loggedIn(req)) return res.redirect('/');
+  if (!req.query.code || req.query.state !== req.signedCookies.fdm_state)
+    return res.redirect('/#/settings?err=' + encodeURIComponent(req.query.error_description || 'Instagram login was cancelled'));
+  try {
+    const t = await ig.exchangeCode(String(req.query.code).replace(/#_$/, ''), baseUrl(req) + '/auth/instagram/callback');
+    const i = await connectWithToken(t.token, t.expiresAt);
+    res.redirect('/#/settings?ok=' + encodeURIComponent('Connected @' + i.username));
+  } catch (e) { res.redirect('/#/settings?err=' + encodeURIComponent(e.message)); }
+});
+
+// Keep the token fresh (Instagram tokens last 60 days; we renew them automatically)
+async function refreshIfNeeded() {
+  const s = store.settings(), i = s.ig || {};
+  if (!i.token || ig.DRY()) return;
+  if (i.expiresAt && i.expiresAt - Date.now() > 20 * 864e5) return;
+  try { const t = await ig.refreshToken(i.token); i.token = t.token; i.expiresAt = t.expiresAt; store.settingsCol.save(s); store.log('system', 'Instagram connection renewed automatically'); }
+  catch (e) { store.log('error', 'Could not renew Instagram connection: ' + e.message + '. Reconnect in Settings.'); }
+}
+setInterval(() => refreshIfNeeded().catch(() => {}), 6 * 3600e3).unref();
+
+// ===================== Public pages =====================
+app.get('/health', (_req, res) => res.send('ok'));
+const page = (title, body) => `<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>${title}</title><body style="font-family:system-ui;max-width:680px;margin:40px auto;padding:0 20px;line-height:1.6"><h1>${title}</h1>${body}</body>`;
+app.get('/privacy', (_req, res) => res.send(page('Privacy Policy', `<p>This service replies automatically to Instagram comments and messages sent to our account. We store your Instagram username, the messages you send us and any details you choose to share (like your email) only to reply to you and send what you asked for. We never sell your data.</p><p>To delete your data, send us a DM saying "delete my data", or follow the steps on our <a href="/data-deletion">data deletion page</a>.</p>`)));
+app.get('/data-deletion', (_req, res) => res.send(page('Data deletion', '<p>Send a DM to our Instagram account saying <b>delete my data</b>. We will remove your contact record, messages and any details you shared within 7 days and confirm by DM.</p>')));
+
+// ===================== Web app =====================
+app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
+app.get(/^\/(?!api|webhook|auth|r\/).*/, (_req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+
+process.on('SIGTERM', () => store.flushAll().finally(() => process.exit(0)));
+store.init()
+  .then(() => { app.listen(PORT, () => console.log(`FlowDM running on :${PORT}${ig.DRY() ? ' (DRY RUN)' : ''}`)); refreshIfNeeded().catch(() => {}); })
+  .catch(e => { console.error('Could not start storage:', e.message); process.exit(1); });
+
+module.exports = app;

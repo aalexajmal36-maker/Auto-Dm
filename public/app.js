@@ -1,0 +1,429 @@
+// FlowDM web app
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+
+window.api = window.api || (async function (method, url, body) {
+  const r = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401 && !url.startsWith('/api/auth')) { App.auth(); throw new Error('Please log in'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Something went wrong');
+  return j;
+});
+
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), 2600); }
+function ago(iso) {
+  if (!iso) return '';
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 60) return 'now'; if (s < 3600) return Math.floor(s / 60) + 'm'; if (s < 86400) return Math.floor(s / 3600) + 'h';
+  if (s < 7 * 86400) return Math.floor(s / 86400) + 'd';
+  return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}
+const initials = c => esc((c.name || c.username || '?').replace('@', '').slice(0, 1).toUpperCase());
+const avatar = (c, size = 36) => c.pic ? `<img class="av" src="${esc(c.pic)}" style="width:${size}px;height:${size}px" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'av',textContent:'${initials(c)}'}))">` : `<div class="av" style="width:${size}px;height:${size}px">${initials(c)}</div>`;
+const cname = c => c.username ? '@' + c.username : (c.name || 'Instagram user');
+const TRIG = {
+  comment: { e: '💬', t: 'Comment on post or reel' }, dm: { e: '✉️', t: 'DM keyword' }, story_reply: { e: '📸', t: 'Story reply' },
+  story_mention: { e: '📣', t: 'Story mention' }, welcome: { e: '👋', t: 'Welcome (first DM)' }, default: { e: '🤖', t: 'Default reply' }, none: { e: '🔗', t: 'No trigger (used by buttons, broadcasts)' },
+};
+const DOT = { run: '#6b4eff', lead: '#16a36a', error: '#e0434a', skip: '#b5b5c4', system: '#c27a00', handoff: '#ff4f8b', broadcast: '#2e8bff' };
+
+function modal(title, body, { wide, footer } = {}) {
+  const m = h(`<div class="modal"><div class="box ${wide ? 'wide' : ''}"><div class="mh"><h2>${title}</h2><button class="btn icon" data-x>✕</button></div><div class="mb"></div>${footer ? '<div class="mf"></div>' : ''}</div></div>`);
+  if (typeof body === 'string') $('.mb', m).innerHTML = body; else $('.mb', m).append(body);
+  if (footer) { if (typeof footer === 'string') $('.mf', m).innerHTML = footer; else $('.mf', m).append(footer); }
+  const close = () => m.remove();
+  m.addEventListener('click', e => { if (e.target === m || e.target.closest('[data-x]')) close(); });
+  document.body.append(m);
+  m.close = close;
+  return m;
+}
+function confirmBox(text, yes = 'Delete') {
+  return new Promise(res => {
+    const m = modal('Are you sure?', `<p style="margin:14px 0 0">${text}</p>`, { footer: `<button class="btn" data-x>Cancel</button><button class="btn primary" data-ok>${yes}</button>` });
+    $('[data-ok]', m).onclick = () => { m.close(); res(true); };
+    m.addEventListener('click', e => { if (e.target.closest('[data-x]') || e.target === m) res(false); });
+  });
+}
+function tagInput(values, suggestions, onChange) {
+  const wrap = h(`<div><div class="row" style="flex-wrap:wrap;gap:6px" data-chips></div><div class="row" style="margin-top:8px"><input class="inp" list="tagsugg" placeholder="Add tag…"><button class="btn sm" type="button">Add</button></div><datalist id="tagsugg">${(suggestions || []).map(s => `<option value="${esc(s)}">`).join('')}</datalist></div>`);
+  let vals = [...values];
+  const draw = () => {
+    $('[data-chips]', wrap).innerHTML = vals.map((v, i) => `<span class="chip brand">${esc(v)}<span class="x" data-i="${i}">✕</span></span>`).join('') || '<span class="muted small">No tags</span>';
+  };
+  wrap.addEventListener('click', e => { const x = e.target.closest('.x'); if (x) { vals.splice(+x.dataset.i, 1); draw(); onChange(vals); } });
+  const add = () => { const inp = $('input', wrap); const v = inp.value.trim(); if (v && !vals.includes(v)) { vals.push(v); draw(); onChange(vals); } inp.value = ''; };
+  $('button', wrap).onclick = add;
+  $('input', wrap).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
+  draw();
+  return wrap;
+}
+
+const NAV = [
+  ['dashboard', '📊', 'Dashboard'], ['automations', '⚡', 'Automations'], ['chat', '💬', 'Live Chat'],
+  ['contacts', '👥', 'Contacts'], ['broadcasts', '📢', 'Broadcasting'], ['settings', '⚙️', 'Settings'],
+];
+
+const App = {
+  state: { settings: null, unread: 0 },
+  async boot() {
+    try {
+      const s = await api('GET', '/api/auth/status');
+      if (!s.loggedIn) return App.auth(s.needsSetup);
+      App.start();
+    } catch (e) { App.auth(); }
+  },
+  auth(setup) {
+    $('#shell').classList.add('hidden'); $('#builder').classList.add('hidden');
+    const a = $('#auth'); a.classList.remove('hidden');
+    a.innerHTML = `<div class="card">
+      <div class="brand" style="padding:0 0 18px"><div class="mark">⚡</div>FlowDM</div>
+      <h2 style="margin:0 0 6px;font-size:20px">${setup ? 'Create your password' : 'Welcome back'}</h2>
+      <p class="muted" style="margin:0 0 8px">${setup ? 'Set a password to protect your dashboard. You\'ll use it to log in from any browser.' : 'Log in to manage your Instagram automations.'}</p>
+      <label class="f">Password</label><input type="password" class="inp" id="pw" autocomplete="${setup ? 'new-password' : 'current-password'}">
+      <button class="btn grad" style="width:100%;justify-content:center;margin-top:16px;padding:11px" id="go">${setup ? 'Create & continue' : 'Log in'}</button>
+      <p id="aerr" style="color:var(--err);font-size:13px;min-height:18px"></p></div>`;
+    const go = async () => {
+      try { await api('POST', setup ? '/api/auth/setup' : '/api/auth/login', { password: $('#pw').value }); a.classList.add('hidden'); App.start(); }
+      catch (e) { $('#aerr').textContent = e.message; }
+    };
+    $('#go').onclick = go; $('#pw').onkeydown = e => e.key === 'Enter' && go(); $('#pw').focus();
+  },
+  async start() {
+    $('#auth').classList.add('hidden'); $('#shell').classList.remove('hidden');
+    try { App.state.settings = await api('GET', '/api/settings'); } catch (e) { }
+    App.drawNav();
+    window.onhashchange = () => App.route();
+    App.route();
+    clearInterval(App._poll);
+    App._poll = setInterval(App.pollUnread, 15000); App.pollUnread();
+  },
+  drawNav() {
+    const cur = (location.hash.slice(2).split(/[/?]/)[0]) || 'dashboard';
+    const items = NAV.map(([k, ic, t]) => `<a href="#/${k}" class="${cur === k ? 'on' : ''}"><span class="ic">${ic}</span>${t}${k === 'chat' && App.state.unread ? `<span class="badge">${App.state.unread}</span>` : ''}</a>`).join('');
+    $('#nav').innerHTML = items;
+    $('#bottomnav').innerHTML = NAV.filter(n => n[0] !== 'broadcasts').map(([k, ic, t]) => `<a href="#/${k}" class="${cur === k ? 'on' : ''}"><span class="ic">${ic}</span>${t.replace('Live ', '')}${k === 'chat' && App.state.unread ? `<span class="badge">${App.state.unread}</span>` : ''}</a>`).join('');
+    const c = (App.state.settings || {}).connection || {};
+    $('#acct').innerHTML = c.connected
+      ? `${c.pic ? `<img src="${esc(c.pic)}">` : '<div class="av">IG</div>'}<div class="grow"><b>@${esc(c.username || 'connected')}</b><div class="muted small">Instagram connected</div></div><button class="btn icon sm" title="Log out" onclick="App.logout()">⎋</button>`
+      : `<div class="av" style="background:#ddd">IG</div><div class="grow"><b>Not connected</b><div class="small"><a href="#/settings">Connect Instagram</a></div></div><button class="btn icon sm" title="Log out" onclick="App.logout()">⎋</button>`;
+  },
+  async pollUnread() {
+    try { const r = await api('GET', '/api/contacts?filter=unread'); if (r.total !== App.state.unread) { App.state.unread = r.total; App.drawNav(); } } catch (e) { }
+  },
+  async logout() { await api('POST', '/api/auth/logout'); location.hash = ''; App.auth(); },
+  route() {
+    const [path, query] = location.hash.slice(2).split('?');
+    const [page, id] = (path || 'dashboard').split('/');
+    const params = new URLSearchParams(query || '');
+    App.drawNav();
+    clearInterval(App._chatPoll);
+    if (page === 'flow' && id) { $('#builder').classList.remove('hidden'); return Builder.open(id); }
+    $('#builder').classList.add('hidden');
+    const main = $('#main'); main.scrollTop = 0;
+    (Pages[page] || Pages.dashboard)(main, id, params);
+  },
+};
+
+// ======================== PAGES ========================
+const Pages = {};
+
+Pages.dashboard = async (el) => {
+  el.innerHTML = '<div class="page"><div class="spin"></div></div>';
+  const d = await api('GET', '/api/overview');
+  const t = d.totals, max = Math.max(1, ...d.days.map(x => x.sent || 0));
+  const ctr = t.sent14 ? Math.round((t.clicks14 / t.sent14) * 100) : 0;
+  el.innerHTML = `<div class="page">
+    <div class="ph"><div><h1>Dashboard</h1><p>Last 14 days on Instagram</p></div><a class="btn primary" href="#/automations?new=1">+ New automation</a></div>
+    ${!d.connected.connected ? `<div class="banner warn"><span style="font-size:20px">🔌</span><div class="grow"><b>Connect your Instagram to go live.</b><div class="small">Your automations won't run until your account is connected.</div></div><a class="btn primary" href="#/settings">Connect</a></div>` : ''}
+    ${d.connected.dryRun ? `<div class="banner info"><span>🧪</span><div class="grow small"><b>Test mode is on.</b> Messages are logged, not really sent. Remove DRY_RUN in your hosting settings to go live.</div></div>` : ''}
+    ${t.needsHuman ? `<div class="banner ok"><span style="font-size:20px">🙋</span><div class="grow"><b>${t.needsHuman} ${t.needsHuman === 1 ? 'person wants' : 'people want'} to talk to you.</b></div><a class="btn" href="#/chat?filter=human">Open chats</a></div>` : ''}
+    <div class="grid kpis">
+      ${[['Contacts', t.contacts, `+${t.newContacts14} new`], ['Open conversations', t.active24h, 'can message now'], ['DMs sent', t.sent14, `${t.comments14} comments seen`], ['Link clicks', t.clicks14, `${ctr}% click rate`], ['Leads collected', t.leads14, 'emails, phones…']]
+        .map(([l, v, s]) => `<div class="card kpi"><div class="l">${l}</div><div class="v">${Number(v || 0).toLocaleString()}</div><div class="s">${s}</div></div>`).join('')}
+    </div>
+    <div class="grid two" style="margin-top:14px">
+      <div class="card pad"><div class="row"><h3 class="grow">DMs sent per day</h3><span class="chip">${d.days.reduce((s, x) => s + (x.sent || 0), 0)} total</span></div>
+        <div class="bars">${d.days.map(x => `<div class="b" title="${x.day}: ${x.sent || 0} sent, ${x.clicks || 0} clicks"><i style="height:${Math.round(((x.sent || 0) / max) * 100)}%"></i><span>${x.day.slice(8)}</span></div>`).join('')}</div></div>
+      <div class="card pad"><div class="row"><h3 class="grow">Recent activity</h3><a class="small" href="#/settings/activity">See all</a></div>
+        ${d.logs.length ? d.logs.slice(0, 7).map(l => `<div class="log"><span class="dot" style="background:${DOT[l.type] || '#999'}"></span><div class="grow">${esc(l.message)}</div><time>${ago(l.at)}</time></div>`).join('') : '<div class="empty" style="padding:24px 0">No activity yet</div>'}</div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <div class="pad" style="padding-bottom:6px"><h3>Top automations</h3></div>
+      ${d.flows.length ? `<table class="t"><tr><th>Name</th><th>Runs</th><th>Sent</th><th>Clicks</th><th>CTR</th></tr>${d.flows.map(f => `<tr class="click" onclick="location.hash='#/flow/${f.id}'"><td><b>${esc(f.name)}</b> ${f.enabled ? '<span class="chip ok">Live</span>' : '<span class="chip">Off</span>'}</td><td>${f.runs || 0}</td><td>${f.sent || 0}</td><td>${f.clicks || 0}</td><td>${f.sent ? Math.round(((f.clicks || 0) / f.sent) * 100) + '%' : '—'}</td></tr>`).join('')}</table>`
+        : `<div class="empty"><div class="big">⚡</div>No automations yet<br><br><a class="btn primary" href="#/automations?new=1">Create your first one</a></div>`}
+    </div></div>`;
+};
+
+Pages.automations = async (el, _id, params) => {
+  el.innerHTML = '<div class="page"><div class="spin"></div></div>';
+  const flows = await api('GET', '/api/flows');
+  const draw = (filter = 'all') => {
+    const list = flows.filter(f => filter === 'all' || (filter === 'live' ? f.enabled : !f.enabled));
+    el.innerHTML = `<div class="page">
+      <div class="ph"><div><h1>Automations</h1><p>Triggers and the conversations they start</p></div><button class="btn primary" id="newf">+ New automation</button></div>
+      <div class="row" style="margin-bottom:12px"><div class="seg" id="seg">${['all', 'live', 'off'].map(k => `<button data-k="${k}" class="${filter === k ? 'on' : ''}">${{ all: 'All', live: 'Live', off: 'Off' }[k]}</button>`).join('')}</div></div>
+      <div class="card">${list.length ? `<table class="t"><tr><th></th><th>Automation</th><th class="hide-m">Runs</th><th>Sent</th><th>CTR</th><th class="hide-m"></th></tr>${list.map(f => {
+        const tr = TRIG[f.trigger.type] || TRIG.none, st = f.stats || {};
+        const kw = f.trigger.type === 'story_mention' || f.trigger.type === 'welcome' || f.trigger.type === 'default' || f.trigger.type === 'none' ? '' : (f.trigger.match === 'any' ? ' · any text' : f.trigger.keywords.length ? ' · ' + esc(f.trigger.keywords.join(', ')) : ' · <span style="color:var(--err)">no keyword</span>');
+        return `<tr class="flowrow"><td><label class="switch" onclick="event.stopPropagation()"><input type="checkbox" data-tog="${f.id}" ${f.enabled ? 'checked' : ''}><span></span></label></td>
+        <td class="click" onclick="location.hash='#/flow/${f.id}'" style="cursor:pointer"><div class="fname">${esc(f.name)}</div><div class="ttype">${tr.e} ${tr.t}${kw}</div></td>
+        <td class="hide-m">${st.runs || 0}</td><td>${st.sent || 0}</td><td>${st.sent ? Math.round(((st.clicks || 0) / st.sent) * 100) + '%' : '—'}</td>
+        <td class="hide-m" style="text-align:right;white-space:nowrap"><button class="btn sm icon" data-dup="${f.id}" title="Duplicate">⧉</button> <button class="btn sm icon danger" data-del="${f.id}" title="Delete">🗑</button></td></tr>`;
+      }).join('')}</table>` : `<div class="empty"><div class="big">⚡</div>${filter === 'all' ? 'No automations yet. Start from a template, it takes 1 minute.' : 'Nothing here'}<br><br><button class="btn primary" onclick="Pages.newFlow()">Browse templates</button></div>`}</div></div>`;
+    $('#newf').onclick = () => Pages.newFlow();
+    $$('#seg button').forEach(b => b.onclick = () => draw(b.dataset.k));
+    $$('[data-tog]').forEach(i => i.onchange = async () => {
+      const f = flows.find(x => x.id === i.dataset.tog);
+      if (i.checked && !f.start) { i.checked = false; return toast('Add at least one step first'); }
+      f.enabled = i.checked; await api('PUT', '/api/flows/' + f.id, { enabled: f.enabled }); toast(f.enabled ? 'Automation is live ✅' : 'Automation paused');
+    });
+    $$('[data-dup]').forEach(b => b.onclick = async () => { const c = await api('POST', `/api/flows/${b.dataset.dup}/duplicate`); flows.unshift(c); draw(filter); toast('Duplicated'); });
+    $$('[data-del]').forEach(b => b.onclick = async () => {
+      if (!(await confirmBox('This automation and its stats will be deleted.'))) return;
+      await api('DELETE', '/api/flows/' + b.dataset.del); flows.splice(flows.findIndex(x => x.id === b.dataset.del), 1); draw(filter);
+    });
+  };
+  draw();
+  if (params && params.get('new')) Pages.newFlow();
+};
+
+Pages.newFlow = () => {
+  const m = modal('New automation', `<p class="muted" style="margin:14px 0 0">Pick a template. You can change everything after.</p><div class="tpls">${TEMPLATES.map(t => `<div class="tpl" data-k="${t.key}"><div class="e">${t.emoji}</div><b>${t.title}</b><p>${t.desc}</p></div>`).join('')}</div>`, { wide: true });
+  $$('.tpl', m).forEach(x => x.onclick = async () => {
+    const t = TEMPLATES.find(z => z.key === x.dataset.k);
+    const f = await api('POST', '/api/flows', t.build());
+    m.close(); location.hash = '#/flow/' + f.id;
+  });
+};
+
+// ---------- Live chat ----------
+Pages.chat = async (el, id, params) => {
+  const filter = (params && params.get('filter')) || 'all';
+  el.innerHTML = `<div class="chat ${id ? 'open' : ''}">
+    <div class="list"><div class="top"><div class="row" style="margin-bottom:10px"><h2 style="margin:0;font-size:18px" class="grow">Live Chat</h2></div>
+      <input class="inp" id="cq" placeholder="Search people…">
+      <div class="seg" style="margin-top:10px;width:100%" id="cf">${[['all', 'All'], ['unread', 'Unread'], ['human', 'Needs you']].map(([k, t]) => `<button style="flex:1" data-k="${k}" class="${filter === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>
+      <div class="items" id="citems"><div class="empty"><div class="spin"></div></div></div></div>
+    <div class="conv" id="conv"><div class="empty" style="margin:auto"><div class="big">💬</div>Pick a conversation</div></div>
+    <div class="info" id="cinfo"></div></div>`;
+  let q = '';
+  const loadList = async () => {
+    const r = await api('GET', `/api/contacts?filter=${filter === 'all' ? 'chats' : filter}&q=${encodeURIComponent(q)}`);
+    $('#citems').innerHTML = r.items.length ? r.items.map(c => `<div class="citem ${c.id === id ? 'on' : ''}" onclick="location.hash='#/chat/${c.id}?filter=${filter}'">${avatar(c, 40)}<div class="grow"><div class="nm">${esc(cname(c))}${c.needsHuman ? '<span class="chip warn">needs you</span>' : c.paused ? '<span class="chip">paused</span>' : ''}</div><div class="lt">${esc(c.lastText || '')}</div></div><div style="text-align:right"><div class="small muted">${ago(c.lastAt)}</div>${c.unread ? '<div class="un" style="margin:6px 0 0 auto"></div>' : ''}</div></div>`).join('')
+      : `<div class="empty">${filter === 'all' ? 'No conversations yet.<br>They show up here when people DM you or trigger an automation.' : 'All caught up 🎉'}</div>`;
+  };
+  $('#cq').oninput = e => { q = e.target.value; clearTimeout(el._qt); el._qt = setTimeout(loadList, 250); };
+  $$('#cf button').forEach(b => b.onclick = () => { location.hash = `#/chat${id ? '/' + id : ''}?filter=${b.dataset.k}`; });
+  await loadList();
+  if (id) await Pages.openChat(id, filter, loadList);
+  App._chatPoll = setInterval(async () => { await loadList(); if (id) Pages.refreshMsgs(id); }, 5000);
+};
+Pages.openChat = async (id, filter, reloadList) => {
+  const c = await api('GET', '/api/contacts/' + id);
+  if (c.unread) { api('PATCH', '/api/contacts/' + id, { read: true }); App.state.unread = Math.max(0, App.state.unread - 1); App.drawNav(); }
+  const flows = await api('GET', '/api/flows');
+  const conv = $('#conv');
+  conv.innerHTML = `<div class="head"><a class="btn icon sm" href="#/chat?filter=${filter}" style="${innerWidth > 820 ? 'display:none' : ''}">←</a>${avatar(c, 34)}<div class="grow"><b>${esc(cname(c))}</b><div class="small muted">${c.inWindow ? '<span style="color:var(--ok)">●</span> Can reply (24h window open)' : '○ Window closed, waiting for them to message'}</div></div>
+    <button class="btn sm" id="pz">${c.paused ? '▶ Resume bot' : '⏸ Pause bot'}</button></div>
+    <div class="msgs" id="msgs"></div>
+    <div class="composer">${c.inWindow ? `<div class="row"><textarea class="inp grow" id="ct" rows="1" placeholder="Type a reply… (the bot stays paused while you chat)"></textarea><button class="btn primary" id="cs">Send</button></div>
+      <div class="row" style="margin-top:8px"><select class="inp" id="cflow" style="max-width:260px"><option value="">Send an automation…</option>${flows.map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join('')}</select></div>`
+      : `<div class="small muted" style="padding:6px 2px">🔒 Instagram only allows replies within 24 hours of their last message. You can reply once they message you again.</div>`}</div>`;
+  Pages.drawMsgs(c.messages);
+  $('#pz').onclick = async () => { await api('PATCH', '/api/contacts/' + id, { paused: !c.paused }); toast(c.paused ? 'Bot resumed for this person' : 'Bot paused, you\'re in control'); Pages.openChat(id, filter, reloadList); reloadList(); };
+  if (c.inWindow) {
+    const send = async () => {
+      const ta = $('#ct'), text = ta.value.trim(); if (!text) return;
+      ta.value = ''; ta.disabled = true;
+      try {
+        if (!c.paused) await api('PATCH', '/api/contacts/' + id, { paused: true });
+        await api('POST', `/api/contacts/${id}/send`, { text }); await Pages.refreshMsgs(id);
+      } catch (e) { toast(e.message); ta.value = text; }
+      ta.disabled = false; ta.focus();
+    };
+    $('#cs').onclick = send;
+    $('#ct').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
+    $('#cflow').onchange = async e => { if (!e.target.value) return; try { await api('POST', `/api/flows/${e.target.value}/send`, { contactId: id }); toast('Automation sent'); setTimeout(() => Pages.refreshMsgs(id), 800); } catch (er) { toast(er.message); } e.target.value = ''; };
+  }
+  Pages.drawInfo(c);
+};
+Pages.drawMsgs = (msgs) => {
+  const box = $('#msgs'); if (!box) return;
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  let lastDay = '';
+  box.innerHTML = (msgs || []).map(m => {
+    const day = new Date(m.at).toDateString();
+    const sep = day !== lastDay ? `<div class="daysep">${new Date(m.at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}</div>` : '';
+    lastDay = day;
+    return sep + `<div class="bub ${m.dir} ${m.manual || m.flowId === 'manual' ? 'man' : ''}">${esc(m.text || '[' + (m.kind || 'media') + ']')}<div class="meta">${new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${m.dir === 'out' ? (m.flowId === 'manual' || m.manual ? ' · you' : ' · bot') : ''}</div></div>`;
+  }).join('') || '<div class="empty">No messages yet</div>';
+  if (atBottom || !box._init) box.scrollTop = box.scrollHeight;
+  box._init = true;
+};
+Pages.refreshMsgs = async (id) => { try { const c = await api('GET', '/api/contacts/' + id); Pages.drawMsgs(c.messages); } catch (e) { } };
+Pages.drawInfo = (c) => {
+  const info = $('#cinfo'); if (!info) return;
+  info.innerHTML = `<div style="text-align:center">${avatar(c, 64).replace('class="av"', 'class="av" style="margin:0 auto;width:64px;height:64px;font-size:22px"')}<h3 style="margin-top:10px">${esc(c.name || cname(c))}</h3>${c.username ? `<a class="small" target="_blank" href="https://instagram.com/${esc(c.username)}">@${esc(c.username)} ↗</a>` : ''}
+    <div style="margin-top:8px">${c.follows === true ? '<span class="chip ok">Follows you</span>' : c.follows === false ? '<span class="chip">Not following</span>' : ''} ${c.unsubscribed ? '<span class="chip err">Unsubscribed</span>' : ''}</div></div>
+    <label class="f">Tags</label><div id="itags"></div>
+    <label class="f">Details</label>${Object.keys(c.fields || {}).length ? Object.entries(c.fields).map(([k, v]) => `<div class="small" style="padding:4px 0"><span class="muted">${esc(k)}</span><br><b>${esc(v)}</b></div>`).join('') : '<div class="small muted">Nothing collected yet</div>'}
+    <label class="f">First seen</label><div class="small">${c.firstSeen ? new Date(c.firstSeen).toLocaleString() : ''}</div>`;
+  $('#itags').append(tagInput(c.tags, (App.state.settings || {}).tags, async v => { await api('PATCH', '/api/contacts/' + c.id, { tags: v }); }));
+};
+
+// ---------- Contacts ----------
+Pages.contacts = async (el) => {
+  const st = { q: '', tag: '', page: 0 };
+  const settings = App.state.settings || await api('GET', '/api/settings');
+  el.innerHTML = `<div class="page"><div class="ph"><div><h1>Contacts</h1><p id="ctot">Everyone who interacted with your automations</p></div><a class="btn" href="/api/contacts.csv">⬇ Export CSV</a></div>
+    <div class="row" style="margin-bottom:12px;flex-wrap:wrap"><input class="inp grow" id="q" placeholder="Search name, username, email…" style="min-width:200px"><select class="inp" id="tg" style="width:180px"><option value="">All tags</option>${(settings.tags || []).map(t => `<option>${esc(t)}</option>`).join('')}</select></div>
+    <div class="card" id="ctable"></div><div class="row" style="justify-content:center;margin-top:12px" id="pager"></div></div>`;
+  const load = async () => {
+    const r = await api('GET', `/api/contacts?q=${encodeURIComponent(st.q)}&tag=${encodeURIComponent(st.tag)}&page=${st.page}&sort=new`);
+    $('#ctot').textContent = `${r.total.toLocaleString()} ${r.total === 1 ? 'person' : 'people'}`;
+    const flds = (settings.fields || []).slice(0, 2);
+    $('#ctable').innerHTML = r.items.length ? `<table class="t"><tr><th>Person</th><th>Tags</th>${flds.map(f => `<th>${esc(f)}</th>`).join('')}<th>Last active</th></tr>${r.items.map(c => `<tr class="click" data-id="${c.id}"><td><div class="row">${avatar(c, 32)}<div><b>${esc(cname(c))}</b>${c.name && c.username ? `<div class="small muted">${esc(c.name)}</div>` : ''}</div></div></td><td>${(c.tags || []).slice(0, 3).map(t => `<span class="chip brand">${esc(t)}</span>`).join(' ')}</td>${flds.map(f => `<td class="small">${esc((c.fields || {})[f] || '')}</td>`).join('')}<td class="small muted">${ago(c.lastAt) || '—'}</td></tr>`).join('')}</table>`
+      : '<div class="empty"><div class="big">👥</div>No contacts yet. People appear here when they comment a keyword or DM you.</div>';
+    $$('#ctable tr[data-id]').forEach(tr => tr.onclick = () => Pages.contactDrawer(tr.dataset.id, load));
+    const pages = Math.ceil(r.total / 50);
+    $('#pager').innerHTML = pages > 1 ? `<button class="btn sm" ${st.page ? '' : 'disabled'} id="pp">← Prev</button><span class="small muted">Page ${st.page + 1} of ${pages}</span><button class="btn sm" ${st.page + 1 < pages ? '' : 'disabled'} id="pn">Next →</button>` : '';
+    if ($('#pp')) { $('#pp').onclick = () => { st.page--; load(); }; $('#pn').onclick = () => { st.page++; load(); }; }
+  };
+  $('#q').oninput = e => { st.q = e.target.value; st.page = 0; clearTimeout(el._t); el._t = setTimeout(load, 250); };
+  $('#tg').onchange = e => { st.tag = e.target.value; st.page = 0; load(); };
+  load();
+};
+Pages.contactDrawer = async (id, reload) => {
+  const c = await api('GET', '/api/contacts/' + id);
+  const s = App.state.settings || {};
+  const body = h(`<div><div class="row" style="margin-top:14px">${avatar(c, 52)}<div class="grow"><h3 style="font-size:17px">${esc(c.name || cname(c))}</h3>${c.username ? `<a class="small" target="_blank" href="https://instagram.com/${esc(c.username)}">@${esc(c.username)} ↗</a>` : ''}</div><a class="btn sm" href="#/chat/${c.id}">💬 Open chat</a></div>
+    <div style="margin-top:10px">${c.follows === true ? '<span class="chip ok">Follows you</span>' : ''} ${c.inWindow ? '<span class="chip ok">Can message now</span>' : '<span class="chip">24h window closed</span>'} ${c.unsubscribed ? '<span class="chip err">Unsubscribed from broadcasts</span>' : ''}</div>
+    <label class="f">Tags</label><div id="dtags"></div>
+    <label class="f">Details <small>(custom fields)</small></label><div id="dfields"></div>
+    <div class="small muted" style="margin-top:14px">First seen ${c.firstSeen ? new Date(c.firstSeen).toLocaleString() : '—'} · ${c.messages.length} messages</div></div>`);
+  let tags = c.tags, fields = { ...c.fields };
+  $('#dtags', body).append(tagInput(tags, s.tags, v => { tags = v; }));
+  const keys = [...new Set([...(s.fields || []), ...Object.keys(fields)])];
+  $('#dfields', body).innerHTML = keys.map(k => `<div class="row" style="margin-top:6px"><span class="small" style="width:90px;color:var(--mute)">${esc(k)}</span><input class="inp" data-k="${esc(k)}" value="${esc(fields[k] || '')}"></div>`).join('');
+  const m = modal('Contact', body, { footer: `<button class="btn danger" data-del style="margin-right:auto">Delete</button><button class="btn" data-x>Cancel</button><button class="btn primary" data-save>Save</button>` });
+  $('[data-save]', m).onclick = async () => {
+    $$('[data-k]', m).forEach(i => { if (i.value.trim()) fields[i.dataset.k] = i.value.trim(); else delete fields[i.dataset.k]; });
+    await api('PATCH', '/api/contacts/' + id, { tags, fields }); m.close(); toast('Saved'); reload && reload();
+  };
+  $('[data-del]', m).onclick = async () => { if (await confirmBox('Delete this contact and their chat history?')) { await api('DELETE', '/api/contacts/' + id); m.close(); reload && reload(); } };
+};
+
+// ---------- Broadcasts ----------
+Pages.broadcasts = async (el) => {
+  const [list, flows] = await Promise.all([api('GET', '/api/broadcasts'), api('GET', '/api/flows')]);
+  const s = App.state.settings || {};
+  el.innerHTML = `<div class="page"><div class="ph"><div><h1>Broadcasting</h1><p>Send a message to many contacts at once</p></div><button class="btn primary" id="nb">+ New broadcast</button></div>
+    <div class="banner info"><span>ℹ️</span><div class="small">Instagram only allows messages to people who messaged you in the <b>last 24 hours</b>. Broadcasts go to those people automatically, and anyone who sends STOP is skipped. A good trick: post a story saying "reply 🔥 to get X", then broadcast to everyone who replied.</div></div>
+    <div class="card">${list.length ? `<table class="t"><tr><th>Broadcast</th><th>Status</th><th>Sent</th><th>When</th></tr>${list.map(b => `<tr><td><b>${esc(b.name)}</b><div class="small muted">${esc((b.text || (flows.find(f => f.id === b.flowId) || {}).name || '').slice(0, 70))}</div></td><td><span class="chip ${b.status === 'sent' ? 'ok' : 'warn'}">${b.status}</span></td><td>${b.sent || 0}/${b.total || 0}${b.failed ? ` <span class="small" style="color:var(--err)">(${b.failed} failed)</span>` : ''}</td><td class="small muted">${ago(b.createdAt)}</td></tr>`).join('')}</table>`
+      : '<div class="empty"><div class="big">📢</div>No broadcasts yet</div>'}</div></div>`;
+  $('#nb').onclick = () => {
+    let tags = [];
+    const body = h(`<div><label class="f">Name <small>(only you see this)</small></label><input class="inp" id="bn" placeholder="e.g. New template drop">
+      <label class="f">Audience</label><div class="row"><div class="seg" id="bm"><button class="on" data-k="any">Has any tag</button><button data-k="all">Has all tags</button></div></div><div id="btags" style="margin-top:8px"></div>
+      <div class="hint" id="best">Counting…</div>
+      <label class="f">What to send</label><div class="seg" id="bt"><button class="on" data-k="msg">Message</button><button data-k="flow">An automation</button></div>
+      <div id="bmsg"><label class="f">Message</label><textarea class="inp" id="btx" placeholder="Hey {first_name}! New free template just dropped 🎁"></textarea>
+        <div class="row"><div class="grow"><label class="f">Button link <small>(optional)</small></label><input class="inp" id="blu" placeholder="https://"></div><div style="width:140px"><label class="f">Button text</label><input class="inp" id="bbt" maxlength="20" placeholder="Get it"></div></div>
+        <label class="f">Image URL <small>(optional)</small></label><input class="inp" id="bim" placeholder="https://…jpg"></div>
+      <div id="bflow" class="hidden"><label class="f">Automation</label><select class="inp" id="bfl">${flows.map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join('')}</select></div></div>`);
+    let match = 'any', kind = 'msg';
+    const est = async () => { const r = await api('POST', '/api/broadcasts/estimate', { tags, tagMatch: match }); $('#best', body).innerHTML = `📬 Will reach <b>${r.count}</b> ${r.count === 1 ? 'person' : 'people'} right now.`; };
+    $('#btags', body).append(tagInput([], s.tags, v => { tags = v; est(); }));
+    $$('#bm button', body).forEach(b => b.onclick = () => { match = b.dataset.k; $$('#bm button', body).forEach(x => x.classList.toggle('on', x === b)); est(); });
+    $$('#bt button', body).forEach(b => b.onclick = () => { kind = b.dataset.k; $$('#bt button', body).forEach(x => x.classList.toggle('on', x === b)); $('#bmsg', body).classList.toggle('hidden', kind !== 'msg'); $('#bflow', body).classList.toggle('hidden', kind !== 'flow'); });
+    est();
+    const m = modal('New broadcast', body, { footer: '<button class="btn" data-x>Cancel</button><button class="btn primary" data-send>Send now</button>' });
+    $('[data-send]', m).onclick = async () => {
+      const payload = { name: $('#bn', m).value || 'Broadcast', tags, tagMatch: match };
+      if (kind === 'msg') Object.assign(payload, { text: $('#btx', m).value, linkUrl: $('#blu', m).value, buttonTitle: $('#bbt', m).value, image: $('#bim', m).value });
+      else payload.flowId = $('#bfl', m).value;
+      try { await api('POST', '/api/broadcasts', payload); m.close(); toast('Broadcast is sending 🚀'); setTimeout(() => Pages.broadcasts(el), 1200); } catch (e) { toast(e.message); }
+    };
+  };
+};
+
+// ---------- Settings ----------
+const AI_PRESETS = {
+  gemini: { name: 'Google Gemini (free tier)', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', key: 'https://aistudio.google.com/apikey' },
+  groq: { name: 'Groq (free tier)', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile', key: 'https://console.groq.com/keys' },
+  openai: { name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', key: 'https://platform.openai.com/api-keys' },
+};
+Pages.settings = async (el, sub, params) => {
+  el.innerHTML = '<div class="page"><div class="spin"></div></div>';
+  const s = await api('GET', '/api/settings'); App.state.settings = s; App.drawNav();
+  const flows = await api('GET', '/api/flows');
+  if (sub === 'activity') return Pages.activity(el);
+  const c = s.connection;
+  const copy = (v) => `<div class="copy"><code>${esc(v)}</code><button class="btn sm" onclick="navigator.clipboard.writeText('${esc(v)}');toast('Copied')">Copy</button></div>`;
+  const msg = params && (params.get('ok') || params.get('err'));
+  el.innerHTML = `<div class="page" style="max-width:820px"><div class="ph"><div><h1>Settings</h1></div><a class="btn" href="#/settings/activity">Activity log</a></div>
+    ${msg ? `<div class="banner ${params.get('ok') ? 'ok' : 'err'}">${params.get('ok') ? '✅' : '⚠️'} ${esc(msg)}</div>` : ''}
+    <div class="card sect"><div class="hd"><h3>Instagram account</h3><div class="small muted">FlowDM uses Instagram's official API, the same one ManyChat uses.</div></div><div class="bd">
+      ${c.connected ? `<div class="row" style="margin-top:12px">${c.pic ? `<img class="av" src="${esc(c.pic)}" style="width:44px;height:44px">` : '<div class="av" style="width:44px;height:44px">IG</div>'}<div class="grow"><b>@${esc(c.username)}</b><div class="small muted">Connected${c.expiresAt ? ` · renews automatically (current access valid until ${new Date(c.expiresAt).toLocaleDateString()})` : ''}</div></div><button class="btn danger sm" id="disc">Disconnect</button></div>`
+        : `<div style="margin-top:12px">${c.oauthReady ? `<a class="btn grad" href="/auth/instagram" style="padding:11px 18px">📷 Connect Instagram</a><div class="small muted" style="margin-top:8px">You'll log in on Instagram's own page and come right back.</div>` : `<div class="banner warn" style="margin:0"><div class="small">To use the <b>Connect Instagram</b> button, add <code>IG_APP_ID</code> and <code>IG_APP_SECRET</code> in your Render environment (see the setup guide). Or paste an access token below.</div></div>`}</div>`}
+      <details style="margin-top:14px"><summary class="small" style="cursor:pointer;color:var(--brand)">Connect with an access token instead</summary>
+        <label class="f">Instagram access token <small>(from Meta → Instagram → API setup → Generate token)</small></label><div class="row"><input class="inp" id="tok" placeholder="IGAA…"><button class="btn primary" id="tokb">Connect</button></div></details>
+      <label class="f" style="margin-top:18px">Webhook details <small>(paste these in Meta → Instagram → API setup → Configure webhooks)</small></label>
+      <div class="small muted">Callback URL</div>${copy(s.callbackUrl)}<div class="small muted" style="margin-top:8px">Verify token</div>${copy(s.verifyToken)}
+      <details style="margin-top:10px"><summary class="small" style="cursor:pointer;color:var(--brand)">More URLs Meta may ask for</summary><div class="small muted" style="margin-top:8px">OAuth redirect URI</div>${copy(s.redirectUrl)}<div class="small muted" style="margin-top:8px">Privacy policy URL</div>${copy(s.privacyUrl)}<div class="small muted" style="margin-top:8px">Data deletion URL</div>${copy(s.deletionUrl)}</details>
+    </div></div>
+
+    <div class="card sect"><div class="hd"><h3>Conversation starters</h3><div class="small muted">Up to 4 buttons people see when they open a DM with you for the first time. Each starts an automation.</div></div><div class="bd"><div id="ibs"></div><div class="row" style="margin-top:10px"><button class="btn sm" id="iba">+ Add</button><button class="btn primary sm" id="ibsv" style="margin-left:auto">Save to Instagram</button></div></div></div>
+
+    <div class="card sect"><div class="hd"><h3>AI replies</h3><div class="small muted">Powers AI steps and the AI default reply. Gemini and Groq have free tiers.</div></div><div class="bd">
+      <label class="f">Provider</label><select class="inp" id="aip">${Object.entries(AI_PRESETS).map(([k, p]) => `<option value="${k}" ${s.ai.baseUrl === p.baseUrl ? 'selected' : ''}>${p.name}</option>`).join('')}<option value="custom" ${Object.values(AI_PRESETS).some(p => p.baseUrl === s.ai.baseUrl) ? '' : 'selected'}>Custom (OpenAI-compatible)</option></select>
+      <div class="row"><div class="grow"><label class="f">API key <a class="small" id="aikl" target="_blank">get a key ↗</a></label><input class="inp" id="aik" value="${esc(s.ai.apiKey)}" placeholder="Paste key"></div><div style="width:220px"><label class="f">Model</label><input class="inp" id="aim" value="${esc(s.ai.model)}"></div></div>
+      <div id="aiurlw" class="hidden"><label class="f">Base URL</label><input class="inp" id="aiu" value="${esc(s.ai.baseUrl)}"></div>
+      <label class="f">About you & how to reply <small>(the AI reads this every time)</small></label><textarea class="inp" id="aii" placeholder="I'm Ajmal, a brand & UI/UX designer in Gurugram. I reply in Hinglish, friendly and short. Services: … Pricing: … Never promise discounts.">${esc(s.ai.instructions)}</textarea>
+      <label class="check"><input type="checkbox" id="aid" ${s.defaultReply.mode === 'ai' ? 'checked' : ''}> When no automation matches a DM, let AI reply <span class="small muted">(max once per 12h per person)</span></label>
+      <div class="row" style="margin-top:14px"><button class="btn primary" id="aisv">Save AI settings</button></div></div></div>
+
+    <div class="card sect"><div class="hd"><h3>Tags & custom fields</h3></div><div class="bd"><label class="f">Tags</label><div id="stags"></div><label class="f">Custom fields <small>(where "Collect input" steps save answers)</small></label><div id="sfields"></div><button class="btn primary sm" id="tfsv" style="margin-top:12px">Save</button></div></div>
+
+    <div class="card sect"><div class="hd"><h3>Integrations</h3><div class="small muted">Send every new lead to Google Sheets, Make, Zapier or Pabbly with a webhook URL.</div></div><div class="bd"><label class="f">Webhook URL</label><div class="row"><input class="inp" id="whu" value="${esc(s.webhookUrl)}" placeholder="https://hook.eu1.make.com/…"><button class="btn primary" id="whsv">Save</button></div></div></div>
+
+    ${s.passwordFromEnv ? '' : `<div class="card sect"><div class="hd"><h3>Password</h3></div><div class="bd"><div class="row" style="margin-top:12px"><input class="inp" type="password" id="npw" placeholder="New password"><button class="btn" id="npwb">Change</button></div></div></div>`}
+  </div>`;
+
+  if ($('#disc')) $('#disc').onclick = async () => { if (await confirmBox('Automations will stop until you reconnect.', 'Disconnect')) { await api('POST', '/api/settings/disconnect'); Pages.settings(el); } };
+  $('#tokb').onclick = async () => { try { const r = await api('POST', '/api/settings/token', { token: $('#tok').value }); toast('Connected @' + r.username); Pages.settings(el); } catch (e) { toast(e.message); } };
+
+  let ibs = [...(s.iceBreakers || [])];
+  const drawIb = () => {
+    $('#ibs').innerHTML = ibs.length ? ibs.map((b, i) => `<div class="listitem"><input class="inp" data-q="${i}" maxlength="80" value="${esc(b.question)}" placeholder="e.g. What services do you offer?"><select class="inp" data-f="${i}" style="max-width:200px">${flows.map(f => `<option value="${f.id}" ${b.flowId === f.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select><button class="btn icon sm" data-r="${i}">✕</button></div>`).join('') : '<div class="small muted" style="margin-top:10px">None yet</div>';
+    $$('[data-q]').forEach(x => x.oninput = () => { ibs[x.dataset.q].question = x.value; });
+    $$('[data-f]').forEach(x => x.onchange = () => { ibs[x.dataset.f].flowId = x.value; });
+    $$('[data-r]').forEach(x => x.onclick = () => { ibs.splice(+x.dataset.r, 1); drawIb(); });
+  };
+  drawIb();
+  $('#iba').onclick = () => { if (ibs.length >= 4) return toast('Instagram allows 4'); if (!flows.length) return toast('Create an automation first'); ibs.push({ question: '', flowId: flows[0].id }); drawIb(); };
+  $('#ibsv').onclick = async () => { try { await api('POST', '/api/settings/icebreakers', { items: ibs }); toast('Saved ✅'); } catch (e) { toast(e.message); } };
+
+  const syncAi = () => { const p = AI_PRESETS[$('#aip').value]; $('#aiurlw').classList.toggle('hidden', Boolean(p)); if (p) { $('#aikl').href = p.key; $('#aikl').classList.remove('hidden'); } else $('#aikl').classList.add('hidden'); };
+  $('#aip').onchange = () => { const p = AI_PRESETS[$('#aip').value]; if (p) { $('#aim').value = p.model; $('#aiu').value = p.baseUrl; } syncAi(); };
+  syncAi();
+  $('#aisv').onclick = async () => {
+    await api('PUT', '/api/settings', { ai: { enabled: true, apiKey: $('#aik').value, model: $('#aim').value, baseUrl: $('#aiu').value, instructions: $('#aii').value }, defaultReply: { mode: $('#aid').checked ? 'ai' : 'none' } });
+    toast('AI settings saved');
+  };
+  let tags = s.tags, fields = s.fields;
+  $('#stags').append(tagInput(tags, [], v => { tags = v; }));
+  $('#sfields').append(tagInput(fields, [], v => { fields = v; }));
+  $('#tfsv').onclick = async () => { await api('PUT', '/api/settings', { tags, fields }); toast('Saved'); App.state.settings = await api('GET', '/api/settings'); };
+  $('#whsv').onclick = async () => { await api('PUT', '/api/settings', { webhookUrl: $('#whu').value }); toast('Saved'); };
+  if ($('#npwb')) $('#npwb').onclick = async () => { try { await api('PUT', '/api/settings', { newPassword: $('#npw').value }); toast('Password changed'); $('#npw').value = ''; } catch (e) { toast(e.message); } };
+};
+Pages.activity = async (el) => {
+  const logs = await api('GET', '/api/logs');
+  el.innerHTML = `<div class="page" style="max-width:820px"><div class="ph"><div><a class="small" href="#/settings">← Settings</a><h1>Activity log</h1></div></div><div class="card pad">${logs.length ? logs.map(l => `<div class="log"><span class="dot" style="background:${DOT[l.type] || '#999'}"></span><div class="grow">${esc(l.message)}</div><time>${ago(l.at)}</time></div>`).join('') : '<div class="empty">Nothing yet</div>'}</div></div>`;
+};
+
+window.App = App; window.Pages = Pages;
+document.addEventListener('DOMContentLoaded', () => App.boot());

@@ -1,0 +1,19 @@
+{
+  "name": "flowdm",
+  "version": "1.0.0",
+  "description": "FlowDM: ManyChat-style Instagram automation you run yourself \u2014 flow builder, live chat, contacts, broadcasts",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/simulate.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.6",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "mongodb": "^6.22.0"
+  }
+}
