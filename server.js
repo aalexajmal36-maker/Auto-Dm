@@ -370,6 +370,12 @@ setInterval(() => refreshIfNeeded().catch(() => {}), 6 * 3600e3).unref();
 
 // ===================== Public pages =====================
 app.get('/health', (_req, res) => res.send('ok'));
+// Render's free plan sleeps after 15 min without visitors, which would pause the missed-comment catch-up
+// and make the first comment after a quiet spell wait ~1 min. Pinging our own public address keeps it awake.
+const selfUrl = () => (process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL || store.settings().baseUrl || '').replace(/\/$/, '');
+if (String(process.env.DRY_RUN).toLowerCase() !== 'true') {
+  setInterval(() => { const u = selfUrl(); if (u.startsWith('https://')) fetch(u + '/health').catch(() => {}); }, 10 * 60e3).unref();
+}
 const page = (title, body) => `<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>${title}</title><body style="font-family:system-ui;max-width:680px;margin:40px auto;padding:0 20px;line-height:1.6"><h1>${title}</h1>${body}</body>`;
 app.get('/privacy', (_req, res) => res.send(page('Privacy Policy', `<p>This service replies automatically to Instagram comments and messages sent to our account. We store your Instagram username, the messages you send us and any details you choose to share (like your email) only to reply to you and send what you asked for. We never sell your data.</p><p>To delete your data, send us a DM saying "delete my data", or follow the steps on our <a href="/data-deletion">data deletion page</a>.</p>`)));
 app.get('/data-deletion', (_req, res) => res.send(page('Data deletion', '<p>Send a DM to our Instagram account saying <b>delete my data</b>. We will remove your contact record, messages and any details you shared within 7 days and confirm by DM.</p>')));
