@@ -88,7 +88,7 @@ const App = {
       try { await api('POST', setup ? '/api/auth/setup' : '/api/auth/login', { password: $('#pw').value }); a.classList.add('hidden'); App.start(); }
       catch (e) { $('#aerr').textContent = e.message; }
     };
-    $('#go').onclick = go; $('#pw').onkeydown = e => e.key === 'Enter' && go(); $('#pw').focus();
+    $('#go').onclick = go; $('#pw').onkeydown = e => { if (e.key === 'Enter') go(); }; $('#pw').focus();
   },
   async start() {
     $('#auth').classList.add('hidden'); $('#shell').classList.remove('hidden');
