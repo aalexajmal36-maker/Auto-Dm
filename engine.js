@@ -222,6 +222,7 @@ async function run(flow, nodeId, c, ctx = {}, depth = 0) {
       default: return;
     }
   } catch (e) {
+    ctx.error = e;
     store.log('error', `"${flow.name}" → ${who(c)}: ${e.message}`, { flowId: flow.id, contactId: c.id });
   }
 }
@@ -300,7 +301,8 @@ async function onComment(v) {
   }
   const flow = findFlow('comment', v.text, mediaId);
   if (!flow) return;
-  await fireComment(flow, c, isNew, v, mediaId);
+  try { await fireComment(flow, c, isNew, v, mediaId); }
+  catch (e) { if (!e.rateLimited) throw e; } // will be retried by the catch-up once Meta's limit resets
 }
 
 // The first message this automation sends (to tell if someone already got it some other way)
@@ -316,6 +318,9 @@ function alreadyGot(flow, c) {
 async function fireComment(flow, c, isNew, v, mediaId, { catchUp } = {}) {
   const key = `${flow.id}:${mediaId}`;
   c.fired = c.fired || [];
+  // In catch-up, "marked as sent" only counts if the message really arrived (older failed sends get retried)
+  const reallyGot = !firstText(flow) || alreadyGot(flow, c);
+  if (catchUp && c.fired.includes(key) && !reallyGot) c.fired = c.fired.filter(k => k !== key);
   if (flow.trigger.oncePerUser !== false && c.fired.includes(key)) {
     if (!catchUp) store.log('skip', `${who(c)} already got "${flow.name}" on this post`, { flowId: flow.id });
     return false;
@@ -325,11 +330,21 @@ async function fireComment(flow, c, isNew, v, mediaId, { catchUp } = {}) {
   if (flow.trigger.oncePerUser !== false && alreadyGot(flow, c)) {
     store.log('skip', `${who(c)} already has "${flow.name}" (sent before)`, { flowId: flow.id }); return false;
   }
-  if (isNew) enrich(c).catch(() => {});
+  if (isNew && !catchUp) enrich(c).catch(() => {}); // catch-up skips extras to save Meta's hourly API quota
 
-  const replies = (flow.trigger.publicReplies || []).filter(Boolean);
+  const replies = catchUp ? [] : (flow.trigger.publicReplies || []).filter(Boolean);
   const ctx = { commentId: v.id, reason: `${catchUp ? 'missed ' : ''}comment: "${(v.text || '').slice(0, 60)}"` };
   await startFlow(flow, c, ctx);
+  if (ctx.error) {
+    // Didn't go through: un-mark so the catch-up retries it (up to 3 times, unless Meta just said "slow down")
+    const limited = RATE_CODES.includes(ctx.error.code);
+    c.fired = (c.fired || []).filter(k => k !== key);
+    c.tries = c.tries || {};
+    if (!limited) c.tries[key] = (c.tries[key] || 0) + 1;
+    store.contacts.save(c);
+    if (limited) { pauseCatchUp(); throw Object.assign(new Error('rate limited'), { rateLimited: true }); }
+    return false;
+  }
   if (replies.length) {
     try { await ig.replyToComment(v.id, fill(replies[Math.floor(Math.random() * replies.length)], c)); store.bumpDaily('commentReplies'); }
     catch (e) { store.log('error', 'Public comment reply failed: ' + e.message, { flowId: flow.id }); }
@@ -341,9 +356,16 @@ async function fireComment(flow, c, isNew, v, mediaId, { catchUp } = {}) {
 // Instagram's webhook can miss comments (server asleep, automation paused at the time, Meta hiccups).
 // Every few minutes we read the comments on each live post automation and send to anyone who
 // should have got it but didn't. Instagram only allows a private reply within 7 days of the comment.
-let catching = false;
+let catching = false, pausedUntil = 0;
+const RATE_CODES = [4, 17, 32, 613]; // Meta's "too many requests" error codes
+function pauseCatchUp() {
+  if (pausedUntil > Date.now()) return;
+  pausedUntil = Date.now() + 30 * 60e3;
+  store.log('system', "Instagram's hourly limit reached. Missed comments will continue automatically in 30 min.");
+}
 async function catchUp({ flowId } = {}) {
   if (catching) return { busy: true };
+  if (pausedUntil > Date.now()) return { paused: true, until: new Date(pausedUntil).toISOString() };
   catching = true;
   const res = { checked: 0, sent: 0, flows: 0 };
   try {
@@ -364,13 +386,22 @@ async function catchUp({ flowId } = {}) {
           if (!fromId || fromId === ownId()) continue;
           if (cm.timestamp && new Date(cm.timestamp).getTime() < weekAgo) continue;
           if (!keywordHit(t, cm.text)) continue;
+          const prev = store.contacts.get(fromId);
+          const k = `${flow.id}:${mediaId}`;
+          if (prev && (((prev.tries || {})[k] || 0) >= 3 || ((prev.fired || []).includes(k) && (!firstText(flow) || alreadyGot(flow, prev))))) continue;
           res.checked++;
           store.once('c:' + cm.id); // so a late webhook for this comment doesn't run it again
           const { c, isNew } = getContact(fromId, { username: from.username || cm.username });
           try { if (await fireComment(flow, c, isNew, cm, mediaId, { catchUp: true })) res.sent++; }
-          catch (e) { store.log('error', `Catch-up send to ${who(c)} failed: ${e.message}`, { flowId: flow.id }); }
+          catch (e) {
+            if (e.rateLimited) { res.rateLimited = true; break; }
+            store.log('error', `Catch-up send to ${who(c)} failed: ${e.message}`, { flowId: flow.id });
+          }
+          await sleep(1500); // gentle pace
         }
+        if (res.rateLimited) break;
       }
+      if (res.rateLimited) break;
     }
     if (res.sent) store.log('system', `Caught up on ${res.sent} missed comment${res.sent > 1 ? 's' : ''}`);
   } finally { catching = false; }

@@ -230,10 +230,10 @@ const payloadOf = (line, kind = 'B') => { const m = line.match(new RegExp(`"(${k
   const cuQ = { ...qt, posts: 'specific', mediaIds: ['cu1'] };
   let cuf = (await req('POST', '/api/flows', { name: 'Catch', quick: cuQ, trigger: { type: 'comment', posts: 'specific', mediaIds: ['cu1'], keywords: ['Prompt'], match: 'contains' } })).body;
   await req('PUT', '/api/flows/' + cuf.id, { enabled: true, quick: cuQ, trigger: { type: 'comment', posts: 'specific', mediaIds: ['cu1'], keywords: ['Prompt'], match: 'contains', publicReplies: ['Sent!'] }, ...qctx.Q.compile(cuQ, cuf.id) });
-  await sleep(2500);
+  await sleep(4500);
   check('catch-up: missed comment gets the DM when automation goes live', sends().filter(l => l.includes('"comment_id":"k1"')).length === 1);
   check('catch-up: skips non-keyword, >7 days old and own comments', !sends().some(l => /"comment_id":"k[234]"/.test(l)));
-  check('catch-up: public reply posted on missed comment', sends().some(l => l.includes('/k1/replies')));
+  check('catch-up: saves API quota (no public reply on old comments)', !sends().some(l => l.includes('/k1/replies')));
   const again = (await req('POST', '/api/catchup', {})).body; await sleep(200);
   check('catch-up: running again sends nothing twice', again.sent === 0 && sends().filter(l => l.includes('"comment_id":"k1"')).length === 1);
   await hook(comment('k1', 'Prompt', 'lok', 'lokesh', 'cu1')); await sleep(150);
