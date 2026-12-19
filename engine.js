@@ -69,10 +69,10 @@ function keywordHit(trigger, text) {
 function findFlow(type, text, mediaId) {
   const list = store.flows.all().filter(f => f.enabled && f.trigger && f.trigger.type === type);
   // specific-post automations win over "all posts"
-  list.sort((a, b) => (b.trigger.posts === 'specific') - (a.trigger.posts === 'specific'));
+  list.sort((a, b) => (b.trigger.posts !== 'all') - (a.trigger.posts !== 'all'));
   return list.find(f => {
     const t = f.trigger;
-    if (type === 'comment' && t.posts === 'specific' && !(t.mediaIds || []).includes(String(mediaId))) return false;
+    if (type === 'comment' && (t.posts === 'specific' || t.posts === 'next') && !(t.mediaIds || []).includes(String(mediaId))) return false;
     if (['welcome', 'default', 'story_mention'].includes(type)) return true;
     return keywordHit(t, text);
   });
@@ -278,6 +278,13 @@ async function onComment(v) {
   const mediaId = v.media && String(v.media.id);
   const { c, isNew } = getContact(fromId, { username: v.from.username });
   store.bumpDaily('comments');
+  // "Next post" automations lock onto the first post published after they went live
+  for (const f of store.flows.all()) {
+    const t = f.trigger || {};
+    if (!f.enabled || t.type !== 'comment' || t.posts !== 'next' || (t.mediaIds || []).length || !mediaId) continue;
+    const ts = await ig.mediaTime(mediaId);
+    if (ts && ts >= (t.nextAfter || 0) - 60e3) { t.mediaIds = [mediaId]; store.flows.save(f); store.log('system', `"${f.name}" is now attached to your new post`, { flowId: f.id }); }
+  }
   const flow = findFlow('comment', v.text, mediaId);
   if (!flow) return;
   const key = `${flow.id}:${mediaId}`;

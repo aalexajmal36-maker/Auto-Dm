@@ -17,6 +17,8 @@ srv.stderr.on('data', d => { process.stderr.write(d); });
 const ctx = { window: {}, Math }; vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'templates.js'), 'utf8'), ctx);
 const T = key => ctx.window.TEMPLATES.find(t => t.key === key).build();
+const qctx = { window: {}, esc: x => x, Math, Object, JSON, Number, String }; vm.createContext(qctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'quick.js'), 'utf8') + ';this.Q=Quick;this.D=QUICK_DEFAULTS;', qctx);
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let cookie = '';
@@ -184,6 +186,25 @@ const payloadOf = (line, kind = 'B') => { const m = line.match(new RegExp(`"(${k
   check('unsubscribed excluded from broadcasts', (await req('POST', '/api/broadcasts/estimate', { tags: ['lead'] })).body.count === 0);
   await hook(dm('d16', 'u5', { text: 'delete my data' })); await sleep(120);
   check('"delete my data" removes contact', (await req('GET', '/api/contacts/u5')).status === 404);
+
+  // ---- Quick Automation: next post + email + follow-up if no click ----
+  const qc = qctx.D(); qc.posts = 'next'; qc.keywords = ['GUIDE']; qc.email.on = true; qc.followUp.on = true; qc.followUp.hours = 1;
+  qc.final.links = [{ title: 'Get guide', url: 'https://x.com/guide' }, { title: 'YouTube', url: 'https://youtube.com/@x' }];
+  check('quick: blocks Go Live without problems only when valid', qctx.Q.problems(qc).length === 0 && qctx.Q.problems(qctx.D()).length > 0);
+  let qf = (await req('POST', '/api/flows', { name: 'Quick', quick: qc, trigger: { type: 'comment', posts: 'next', keywords: ['GUIDE'], match: 'contains', publicReplies: qc.publicReplies } })).body;
+  qf = (await req('PUT', '/api/flows/' + qf.id, { enabled: true, quick: qc, trigger: { type: 'comment', posts: 'next', keywords: ['GUIDE'], match: 'contains', publicReplies: qc.publicReplies }, ...qctx.Q.compile(qc, qf.id) })).body;
+  check('quick: saved with next-post trigger', qf.trigger.posts === 'next' && qf.trigger.nextAfter > 0 && qf.start === 'q_open');
+  await hook(comment('qc1', 'guide please', 'q1', 'meera', 'newpost')); await sleep(200);
+  const qp = sends().find(l => l.includes('"comment_id":"qc1"'));
+  check('quick: next post locks onto new post + opening DM', Boolean(qp) && (await req('GET', '/api/flows/' + qf.id)).body.trigger.mediaIds[0] === 'newpost');
+  await hook(postback('qp1', 'q1', payloadOf(qp), 'Send me the link')); await sleep(150);
+  check('quick: asks for email', last().includes('best email'));
+  await hook(dm('qd1', 'q1', { text: 'meera@x.com' })); await sleep(200);
+  check('quick: sends message with 2 link buttons', last().includes('Get guide') && last().includes('YouTube'));
+  const job = (await req('GET', '/api/overview')).status === 200;
+  check('quick: follow-up scheduled', job);
+  await hook(comment('qc2', 'GUIDE', 'q2', 'ravi', 'oldpost')); await sleep(150);
+  check('quick: other posts ignored after locking', !sends().some(l => l.includes('"comment_id":"qc2"')));
 
   // ---- events for another account linked to the same app are ignored ----
   const before2 = sends().length;

@@ -51,6 +51,10 @@ async function isFollower(igsid) {
   const p = await profile(igsid);
   return typeof p.is_user_follow_business === 'boolean' ? p.is_user_follow_business : null;
 }
+async function mediaTime(id) {
+  if (DRY()) return Date.now();
+  try { const m = await call('GET', `/${id}?fields=timestamp`); return m.timestamp ? new Date(m.timestamp).getTime() : 0; } catch (e) { return 0; }
+}
 const listMedia = () => DRY() ? Promise.resolve({ data: [] })
   : call('GET', SELF() + '/media?fields=id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp&limit=40');
 
@@ -142,4 +146,4 @@ async function refreshToken(t) {
   return { token: l.access_token, expiresAt: Date.now() + (l.expires_in || 5184000) * 1000 };
 }
 
-module.exports = { MODE, discoverFacebook, subscribeFacebook, authUrlFacebook, exchangeCodeFacebook, call, send, sendAction, replyToComment, profile, isFollower, listMedia, me, subscribe, setIceBreakers, authUrl, exchangeCode, refreshToken, sent, DRY };
+module.exports = { mediaTime, MODE, discoverFacebook, subscribeFacebook, authUrlFacebook, exchangeCodeFacebook, call, send, sendAction, replyToComment, profile, isFollower, listMedia, me, subscribe, setIceBreakers, authUrl, exchangeCode, refreshToken, sent, DRY };

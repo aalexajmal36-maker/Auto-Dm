@@ -139,13 +139,15 @@ function cleanFlow(b, old = {}) {
     trigger: {
       type: ['comment', 'dm', 'story_reply', 'story_mention', 'welcome', 'default', 'none'].includes(t.type) ? t.type : 'none',
       keywords: list(t.keywords), match: ['contains', 'exact', 'any'].includes(t.match) ? t.match : 'contains',
-      posts: t.posts === 'specific' ? 'specific' : 'all', mediaIds: list(t.mediaIds),
+      posts: ['specific', 'next'].includes(t.posts) ? t.posts : 'all', mediaIds: list(t.mediaIds),
+      nextAfter: t.posts === 'next' ? (t.nextAfter || (old.trigger && old.trigger.posts === 'next' && old.trigger.nextAfter) || Date.now()) : undefined,
       publicReplies: (Array.isArray(t.publicReplies) ? t.publicReplies : String(t.publicReplies || '').split('\n')).map(x => String(x).trim()).filter(Boolean).slice(0, 20),
       oncePerUser: t.oncePerUser !== false,
     },
     nodes: b.nodes && typeof b.nodes === 'object' ? b.nodes : (old.nodes || {}),
     start: b.start !== undefined ? b.start : old.start,
     triggerPos: b.triggerPos || old.triggerPos,
+    quick: b.quick !== undefined ? b.quick : old.quick,
     updatedAt: new Date().toISOString(),
   };
 }

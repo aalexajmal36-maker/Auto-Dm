@@ -120,6 +120,7 @@ const App = {
     App.drawNav();
     clearInterval(App._chatPoll);
     if (page === 'flow' && id) { $('#builder').classList.remove('hidden'); return Builder.open(id); }
+    if (page === 'quick') { $('#builder').classList.add('hidden'); const m = $('#main'); m.scrollTop = 0; return Quick.open(m, id || 'new'); }
     $('#builder').classList.add('hidden');
     const main = $('#main'); main.scrollTop = 0;
     (Pages[page] || Pages.dashboard)(main, id, params);
@@ -169,7 +170,7 @@ Pages.automations = async (el, _id, params) => {
         const tr = TRIG[f.trigger.type] || TRIG.none, st = f.stats || {};
         const kw = f.trigger.type === 'story_mention' || f.trigger.type === 'welcome' || f.trigger.type === 'default' || f.trigger.type === 'none' ? '' : (f.trigger.match === 'any' ? ' · any text' : f.trigger.keywords.length ? ' · ' + esc(f.trigger.keywords.join(', ')) : ' · <span style="color:var(--err)">no keyword</span>');
         return `<tr class="flowrow"><td><label class="switch" onclick="event.stopPropagation()"><input type="checkbox" data-tog="${f.id}" ${f.enabled ? 'checked' : ''}><span></span></label></td>
-        <td class="click" onclick="location.hash='#/flow/${f.id}'" style="cursor:pointer"><div class="fname">${esc(f.name)}</div><div class="ttype">${tr.e} ${tr.t}${kw}</div></td>
+        <td class="click" onclick="location.hash='${f.quick ? '#/quick/' : '#/flow/'}${f.id}'" style="cursor:pointer"><div class="fname">${esc(f.name)}</div><div class="ttype">${tr.e} ${tr.t}${kw}</div></td>
         <td class="hide-m">${st.runs || 0}</td><td>${st.sent || 0}</td><td>${st.sent ? Math.round(((st.clicks || 0) / st.sent) * 100) + '%' : '—'}</td>
         <td class="hide-m" style="text-align:right;white-space:nowrap"><button class="btn sm icon" data-dup="${f.id}" title="Duplicate">⧉</button> <button class="btn sm icon danger" data-del="${f.id}" title="Delete">🗑</button></td></tr>`;
       }).join('')}</table>` : `<div class="empty"><div class="big">⚡</div>${filter === 'all' ? 'No automations yet. Start from a template, it takes 1 minute.' : 'Nothing here'}<br><br><button class="btn primary" onclick="Pages.newFlow()">Browse templates</button></div>`}</div></div>`;
@@ -193,8 +194,9 @@ Pages.automations = async (el, _id, params) => {
 };
 
 Pages.newFlow = () => {
-  const m = modal('New automation', `<p class="muted" style="margin:14px 0 0">Pick a template. You can change everything after.</p><div class="tpls">${TEMPLATES.map(t => `<div class="tpl" data-k="${t.key}"><div class="e">${t.emoji}</div><b>${t.title}</b><p>${t.desc}</p></div>`).join('')}</div>`, { wide: true });
+  const m = modal('New automation', `<p class="muted" style="margin:14px 0 0">Start with a Quick Automation, or pick a template for the flow builder.</p><div class="tpls"><div class="tpl feature" data-quick="1"><div class="e">⚡</div><b>Quick Automation: comment → DM</b><p>The ManyChat-style 4-step setup: pick a post, set keywords, write your DMs and links, with a live phone preview. Includes follow-to-unlock, email capture and follow-ups.</p></div>${TEMPLATES.map(t => `<div class="tpl" data-k="${t.key}"><div class="e">${t.emoji}</div><b>${t.title}</b><p>${t.desc}</p></div>`).join('')}</div>`, { wide: true });
   $$('.tpl', m).forEach(x => x.onclick = async () => {
+    if (x.dataset.quick) { m.close(); location.hash = '#/quick/new'; return; }
     const t = TEMPLATES.find(z => z.key === x.dataset.k);
     const f = await api('POST', '/api/flows', t.build());
     m.close(); location.hash = '#/flow/' + f.id;
