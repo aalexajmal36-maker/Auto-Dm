@@ -372,3 +372,5 @@ footer { margin-top: 128px; padding: 72px 0 40px; }
   .marquee-track { font-size: 22px; }
 }
 .bubble.b2 { top: 560px; right: -60px; }
+.logo-pro { font-size: 0.62em; font-weight: 600; letter-spacing: 0; background: var(--pink); color: #fff; border-radius: 6px; padding: 3px 6px 4px; margin-left: 6px; align-self: center; line-height: 1; }
+.foot-word { font-size: clamp(64px, 12.5vw, 172px); white-space: nowrap; }

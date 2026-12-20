@@ -1,4 +1,4 @@
-// FlowDM web app
+// AutoDM Pro web app
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -78,7 +78,7 @@ const App = {
     $('#shell').classList.add('hidden'); $('#builder').classList.add('hidden');
     const a = $('#auth'); a.classList.remove('hidden');
     a.innerHTML = `<div class="card">
-      <div class="brand" style="padding:0 0 18px"><div class="mark">⚡</div>FlowDM</div>
+      <div class="brand" style="padding:0 0 18px"><div class="mark">⚡</div>AutoDM Pro</div>
       <h2 style="margin:0 0 6px;font-size:20px">${setup ? 'Create your password' : 'Welcome back'}</h2>
       <p class="muted" style="margin:0 0 8px">${setup ? 'Set a password to protect your dashboard. You\'ll use it to log in from any browser.' : 'Log in to manage your Instagram automations.'}</p>
       <label class="f">Password</label><input type="password" class="inp" id="pw" autocomplete="${setup ? 'new-password' : 'current-password'}">
@@ -137,7 +137,7 @@ Pages.dashboard = async (el) => {
   const ctr = t.sent14 ? Math.round((t.clicks14 / t.sent14) * 100) : 0;
   el.innerHTML = `<div class="page">
     <div class="ph"><div><h1>Dashboard</h1><p>Last 14 days on Instagram</p></div><a class="btn primary" href="#/automations?new=1">+ New automation</a></div>
-    ${d.connected.storage && !d.connected.storage.mongo ? `<div class="banner err"><span style="font-size:20px">💾</span><div class="grow"><b>Your data isn't being saved permanently.</b><div class="small">${esc(d.connected.storage.error || 'Add MONGODB_URI in Render so FlowDM remembers everything after restarts.')}</div></div></div>` : ''}
+    ${d.connected.storage && !d.connected.storage.mongo ? `<div class="banner err"><span style="font-size:20px">💾</span><div class="grow"><b>Your data isn't being saved permanently.</b><div class="small">${esc(d.connected.storage.error || 'Add MONGODB_URI in Render so AutoDM Pro remembers everything after restarts.')}</div></div></div>` : ''}
     ${!d.connected.connected ? `<div class="banner warn"><span style="font-size:20px">🔌</span><div class="grow"><b>Connect your Instagram to go live.</b><div class="small">Your automations won't run until your account is connected.</div></div><a class="btn primary" href="#/settings">Connect</a></div>` : ''}
     ${d.connected.dryRun ? `<div class="banner info"><span>🧪</span><div class="grow small"><b>Test mode is on.</b> Messages are logged, not really sent. Remove DRY_RUN in your hosting settings to go live.</div></div>` : ''}
     ${t.needsHuman ? `<div class="banner ok"><span style="font-size:20px">🙋</span><div class="grow"><b>${t.needsHuman} ${t.needsHuman === 1 ? 'person wants' : 'people want'} to talk to you.</b></div><a class="btn" href="#/chat?filter=human">Open chats</a></div>` : ''}
@@ -370,7 +370,7 @@ Pages.settings = async (el, sub, params) => {
   const msg = params && (params.get('ok') || params.get('err'));
   el.innerHTML = `<div class="page" style="max-width:820px"><div class="ph"><div><h1>Settings</h1></div><a class="btn" href="#/settings/activity">Activity log</a></div>
     ${msg ? `<div class="banner ${params.get('ok') ? 'ok' : 'err'}">${params.get('ok') ? '✅' : '⚠️'} ${esc(msg)}</div>` : ''}
-    <div class="card sect"><div class="hd"><h3>Instagram account</h3><div class="small muted">FlowDM uses Instagram's official API, the same one ManyChat uses.</div></div><div class="bd">
+    <div class="card sect"><div class="hd"><h3>Instagram account</h3><div class="small muted">AutoDM Pro uses Instagram's official API, the same one ManyChat uses.</div></div><div class="bd">
       ${c.connected ? `<div class="row" style="margin-top:12px">${c.pic ? `<img class="av" src="${esc(c.pic)}" style="width:44px;height:44px">` : '<div class="av" style="width:44px;height:44px">IG</div>'}<div class="grow"><b>@${esc(c.username)}</b><div class="small muted">Connected${c.expiresAt ? ` · renews automatically (current access valid until ${new Date(c.expiresAt).toLocaleDateString()})` : ' · access never expires'}</div></div><button class="btn danger sm" id="disc">Disconnect</button></div><div id="acctsw"></div>`
         : `<div style="margin-top:12px">${c.oauthReady ? `<a class="btn grad" href="/auth/instagram" style="padding:11px 18px">📷 Connect Instagram</a><div class="small muted" style="margin-top:8px">You'll log in on Instagram's own page and come right back.</div>` : `<div class="banner warn" style="margin:0"><div class="small">To use the <b>Connect Instagram</b> button, add <code>IG_APP_ID</code> and <code>IG_APP_SECRET</code> in your Render environment (see the setup guide). Or paste an access token below.</div></div>`}</div>`}
       ${s.needsIgId ? `<div class="banner info" style="margin-top:14px;display:block"><b>One last step:</b> enter your Instagram account ID (a long number like 17841400000000000). You'll find it in Meta → your app → Instagram API → API setup → <i>Generate access tokens</i>, under your username.<div class="row" style="margin-top:10px"><input class="inp" id="igid" inputmode="numeric" placeholder="17841…"><button class="btn primary" id="igidb">Finish connecting</button></div></div>` : ''}

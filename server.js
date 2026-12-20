@@ -293,7 +293,7 @@ async function connectWithToken(token, expiresAt, prefer, fallbackId) {
         // keep the token so the user only has to tell us which account
         const s0 = store.settings(); s0.pendingIg = { token, expiresAt: expiresAt || null, at: Date.now() }; store.settingsCol.save(s0);
         store.log('error', 'Instagram login worked, but Meta did not say which account. Details: ' + (e.notes || ''));
-        const er = new Error('Almost there! Meta did not tell FlowDM which Instagram account you picked. Enter your Instagram account ID below to finish.'); er.needId = true; throw er;
+        const er = new Error('Almost there! Meta did not tell AutoDM Pro which Instagram account you picked. Enter your Instagram account ID below to finish.'); er.needId = true; throw er;
       }
       throw prefer === 'facebook' ? e : (firstErr || e);
     }
@@ -384,7 +384,7 @@ app.get(/^\/(?!api|webhook|auth|r\/).*/, (_req, res) => res.sendFile(path.join(_
 
 process.on('SIGTERM', () => store.flushAll().finally(() => process.exit(0)));
 store.init()
-  .then(() => { app.listen(PORT, () => console.log(`FlowDM running on :${PORT}${ig.DRY() ? ' (DRY RUN)' : ''}`)); refreshIfNeeded().catch(() => {}); })
+  .then(() => { app.listen(PORT, () => console.log(`AutoDM Pro running on :${PORT}${ig.DRY() ? ' (DRY RUN)' : ''}`)); refreshIfNeeded().catch(() => {}); })
   .catch(e => { console.error('Could not start storage:', e.message); process.exit(1); });
 
 module.exports = app;

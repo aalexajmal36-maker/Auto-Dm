@@ -269,7 +269,7 @@ const payloadOf = (line, kind = 'B') => { const m = line.match(new RegExp(`"(${k
   check('owner sees waitlist with @handle', Array.isArray(wlist) && wlist.some(w => w.email === 'neha@studio.in' && w.instagram === '@neha.studio' && w.plan === 'Pro'));
   check('waitlist CSV export', String((await req('GET', '/api/waitlist.csv')).body).includes('neha@studio.in'));
   check('logged-in owner gets the dashboard at /', String((await req('GET', '/')).body).includes('app.js'));
-  check('web app served', String((await req('GET', '/')).body).includes('FlowDM'));
+  check('web app served', String((await req('GET', '/')).body).includes('AutoDM Pro'));
   check('privacy page', String((await req('GET', '/privacy')).body).toLowerCase().includes('privacy policy'));
 
   srv.kill('SIGTERM');

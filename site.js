@@ -4,32 +4,32 @@ const store = require('./store');
 
 const PUB = path.join(__dirname, 'public');
 const UPDATED = '20 December 2026';
-const OPERATOR = 'FlowDM is operated by Ajmal Hasnain, Gurugram, Haryana, India';
+const OPERATOR = 'AutoDM Pro is operated by Ajmal Hasnain, Gurugram, Haryana, India';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function sitePage(title, body, { description = '' } = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(title)} | FlowDM</title>${description ? `<meta name="description" content="${esc(description)}">` : ''}
+<title>${esc(title)} | AutoDM Pro: Instagram auto DM tool</title>${description ? `<meta name="description" content="${esc(description)}">` : ''}
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/site.css">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23F0287A'/%3E%3Crect x='9' y='11' width='14' height='3' rx='1.5' fill='white'/%3E%3Crect x='9' y='17' width='14' height='3' rx='1.5' fill='white'/%3E%3C/svg%3E">
 </head><body>
 <header class="page-head"><div class="wrap"><nav class="nav" aria-label="Main">
-<a class="logo" href="/" aria-label="FlowDM home"><span class="logo-mark" aria-hidden="true"></span>FlowDM</a>
+<a class="logo" href="/" aria-label="AutoDM Pro home"><span class="logo-mark" aria-hidden="true"></span>AutoDM<span class="logo-pro">Pro</span></a>
 <div class="nav-links"><a href="/#features">Features</a><a href="/#examples">Examples</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a></div>
 <div class="nav-right"><a class="nav-login" href="/app">Log in</a><a class="btn btn-white btn-sm" href="/#join">Join waitlist</a></div>
 </nav></div></header>
 <main class="wrap"><article class="doc"><h1>${esc(title)}</h1>${body}</article></main>
 <footer><div class="wrap">
 <div class="foot-grid">
-<div><a class="logo" href="/" aria-label="FlowDM home"><span class="logo-mark" aria-hidden="true"></span>FlowDM</a><p>Instagram comment-to-DM automation for creators and small businesses.</p></div>
+<div><a class="logo" href="/" aria-label="AutoDM Pro home"><span class="logo-mark" aria-hidden="true"></span>AutoDM<span class="logo-pro">Pro</span></a><p>Instagram comment-to-DM automation for creators and small businesses.</p></div>
 <div><h4>Product</h4><a href="/#features">Features</a><a href="/#examples">Examples</a><a href="/#pricing">Pricing</a><a href="/app">Log in</a></div>
 <div><h4>Help</h4><a href="/#faq">FAQ</a><a href="/contact">Contact</a><a href="/data-deletion">Data deletion</a></div>
 <div><h4>Legal</h4><a href="/privacy">Privacy policy</a><a href="/terms">Terms of service</a><a href="/refunds">Refund policy</a></div>
 </div>
-<div class="foot-bottom"><span>© ${new Date().getFullYear()} FlowDM</span><span>Made in India</span></div>
+<div class="foot-bottom"><span>© ${new Date().getFullYear()} AutoDM Pro</span><span>Made in India</span></div>
 </div></footer></body></html>`;
 }
 
@@ -37,33 +37,33 @@ const updated = `<p class="updated">Last updated ${UPDATED}</p>`;
 
 const PAGES = {
   privacy: ['Privacy policy', `${updated}
-<p>This policy explains what FlowDM collects and why. ${OPERATOR}. If anything here is unclear, write to us from the <a href="/contact">contact page</a>.</p>
-<h2>If you use FlowDM (our customers)</h2>
-<p>When you join the waitlist or create an account, we collect your email, your Instagram handle, and the plan you choose. When you connect Instagram, we store the access Instagram gives us so FlowDM can read comments and send DMs for your account, along with the automations you create.</p>
+<p>This policy explains what AutoDM Pro collects and why. ${OPERATOR}. If anything here is unclear, write to us from the <a href="/contact">contact page</a>.</p>
+<h2>If you use AutoDM Pro (our customers)</h2>
+<p>When you join the waitlist or create an account, we collect your email, your Instagram handle, and the plan you choose. When you connect Instagram, we store the access Instagram gives us so AutoDM Pro can read comments and send DMs for your account, along with the automations you create.</p>
 <p>Payments are handled by Razorpay. We never see or store your full card or bank details; Razorpay shares only the payment status and the last digits we need for receipts.</p>
-<h2>If you message an account that uses FlowDM</h2>
-<p>When you comment on or message an Instagram account that uses FlowDM, we process your Instagram username, your comments and messages, and anything you choose to share (like your email) so that account can reply to you. We do this on behalf of that account.</p>
+<h2>If you message an account that uses AutoDM Pro</h2>
+<p>When you comment on or message an Instagram account that uses AutoDM Pro, we process your Instagram username, your comments and messages, and anything you choose to share (like your email) so that account can reply to you. We do this on behalf of that account.</p>
 <h2>What we don't do</h2>
-<p>We never sell personal data. We don't use your messages to advertise to you, and we only share data with the services that run FlowDM (hosting, database, Razorpay and Instagram itself).</p>
+<p>We never sell personal data. We don't use your messages to advertise to you, and we only share data with the services that run AutoDM Pro (hosting, database, Razorpay and Instagram itself).</p>
 <h2>How long we keep it</h2>
 <p>We keep data while your account is active. When you delete your account or disconnect Instagram, we delete your data within 30 days, unless the law requires us to keep billing records.</p>
 <h2>Deleting your data</h2>
 <p>You can ask us to delete your data at any time. See the <a href="/data-deletion">data deletion page</a>.</p>`],
 
   terms: ['Terms of service', `${updated}
-<p>These terms apply when you use FlowDM. ${OPERATOR}. By creating an account or joining the waitlist, you agree to them.</p>
-<h2>What FlowDM does</h2>
-<p>FlowDM sends automatic replies and direct messages from your Instagram professional account, using Instagram's official API, based on the automations you set up.</p>
+<p>These terms apply when you use AutoDM Pro. ${OPERATOR}. By creating an account or joining the waitlist, you agree to them.</p>
+<h2>What AutoDM Pro does</h2>
+<p>AutoDM Pro sends automatic replies and direct messages from your Instagram professional account, using Instagram's official API, based on the automations you set up.</p>
 <h2>Your account and content</h2>
-<p>You're responsible for the automations you create and the messages they send. You must follow Instagram's terms and community guidelines, and you may not use FlowDM to send spam, misleading content, or anything illegal. We may pause or close accounts that do.</p>
+<p>You're responsible for the automations you create and the messages they send. You must follow Instagram's terms and community guidelines, and you may not use AutoDM Pro to send spam, misleading content, or anything illegal. We may pause or close accounts that do.</p>
 <h2>Plans and billing</h2>
 <p>Paid plans are billed monthly in Indian rupees through Razorpay and renew automatically until you cancel. You can cancel anytime from your account; your plan stays active until the end of the period you've paid for. Each plan has the limits shown on our pricing page. If we change prices, we'll tell you by email at least 14 days before the change applies to you.</p>
 <h2>Availability</h2>
-<p>We work hard to keep FlowDM running, but it depends on Instagram's API, which Instagram can change or limit at any time. We can't guarantee the service will be uninterrupted or that every message will be delivered.</p>
+<p>We work hard to keep AutoDM Pro running, but it depends on Instagram's API, which Instagram can change or limit at any time. We can't guarantee the service will be uninterrupted or that every message will be delivered.</p>
 <h2>Liability</h2>
-<p>To the extent the law allows, FlowDM isn't liable for indirect losses, such as lost sales or followers. Our total liability for any claim is limited to the amount you paid us in the 3 months before it.</p>
+<p>To the extent the law allows, AutoDM Pro isn't liable for indirect losses, such as lost sales or followers. Our total liability for any claim is limited to the amount you paid us in the 3 months before it.</p>
 <h2>Ending your account</h2>
-<p>You can stop using FlowDM and delete your account at any time. We may end the service with 30 days' notice, and immediately if these terms are seriously broken.</p>
+<p>You can stop using AutoDM Pro and delete your account at any time. We may end the service with 30 days' notice, and immediately if these terms are seriously broken.</p>
 <h2>Changes and law</h2>
 <p>We may update these terms and will email you about important changes. These terms are governed by the laws of India, and the courts of Gurugram, Haryana have jurisdiction.</p>`],
 
@@ -80,12 +80,12 @@ const PAGES = {
 <p>Send us a message from the <a href="/contact">contact page</a> with the email on your account and the payment date.</p>`],
 
   'data-deletion': ['Data deletion', `${updated}
-<h2>If you messaged an account that uses FlowDM</h2>
+<h2>If you messaged an account that uses AutoDM Pro</h2>
 <p>Send a DM to that Instagram account saying <b>delete my data</b>. We'll remove your contact record, messages and any details you shared within 7 days and confirm by DM.</p>
-<h2>If you're a FlowDM customer</h2>
+<h2>If you're a AutoDM Pro customer</h2>
 <p>Delete your account from Settings, or ask us from the <a href="/contact">contact page</a>. We'll delete your data within 30 days, except billing records the law requires us to keep.</p>`],
 
-  contact: ['Contact us', `<p class="updated">Questions about FlowDM, billing or your data? Send us a message and we'll reply by email within 2 working days.</p>
+  contact: ['Contact us', `<p class="updated">Questions about AutoDM Pro, billing or your data? Send us a message and we'll reply by email within 2 working days.</p>
 <p>${OPERATOR}.</p>
 <form id="contact" novalidate>
 <label>Your email<input class="field" type="email" name="email" autocomplete="email" required></label>

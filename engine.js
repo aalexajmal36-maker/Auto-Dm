@@ -1,4 +1,4 @@
-// FlowDM engine: turns Instagram events into flow runs.
+// AutoDM Pro engine: turns Instagram events into flow runs.
 const store = require('./store');
 const ig = require('./ig');
 
