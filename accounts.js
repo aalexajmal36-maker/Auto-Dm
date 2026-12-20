@@ -5,14 +5,15 @@ const crypto = require('crypto');
 const store = require('./store');
 
 // Public Firebase web settings (these are meant to be public; security comes from the token check below)
+// Defaults are the AutoDM Pro Firebase web app; env vars override them.
 const FIREBASE = {
-  apiKey: process.env.FIREBASE_API_KEY || '',
-  authDomain: process.env.FIREBASE_AUTH_DOMAIN || '',
-  projectId: process.env.FIREBASE_PROJECT_ID || '',
-  appId: process.env.FIREBASE_APP_ID || '',
+  apiKey: process.env.FIREBASE_API_KEY || 'AIzaSyDCqkQ2nVKNS35uxqjrEqH2kYCn1CjDMUs',
+  authDomain: process.env.FIREBASE_AUTH_DOMAIN || 'autodmprp.firebaseapp.com',
+  projectId: process.env.FIREBASE_PROJECT_ID || 'autodmprp',
+  appId: process.env.FIREBASE_APP_ID || '1:565518733872:web:b467034bf36b31ceeb93f5',
 };
 const firebaseReady = () => Boolean(FIREBASE.apiKey && FIREBASE.projectId);
-const ownerEmails = () => String(process.env.OWNER_EMAILS || process.env.OWNER_EMAIL || '').toLowerCase().split(/[\s,]+/).filter(Boolean);
+const ownerEmails = () => String(process.env.OWNER_EMAILS || process.env.OWNER_EMAIL || 'aalexajmal36@gmail.com').toLowerCase().split(/[\s,]+/).filter(Boolean);
 const DRY = () => String(process.env.DRY_RUN).toLowerCase() === 'true';
 
 let jwks;
