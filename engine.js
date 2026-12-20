@@ -47,6 +47,7 @@ function getContact(id, extra = {}) {
   if (extra.username && !c.username) c.username = extra.username;
   if (extra.name && !c.name) c.name = extra.name;
   if (String(id).startsWith('fb_')) c.ch = 'fb';
+  if (String(id).startsWith('wa_')) c.ch = 'wa';
   store.contacts.save(c);
   return { c, isNew };
 }
@@ -471,14 +472,22 @@ async function onMessaging(ev) {
   }
   if (!senderId || senderId === ownId()) return;
   if (msg && (msg.is_deleted || msg.is_unsupported)) return;
-  const dedupeId = (msg && msg.mid) || (ev.postback && ev.postback.mid) || null;
+  // Ref links (ig.me/m.me ...?ref=<automation id>) arrive as a referral, alone or attached to a message or postback
+  const ref = String((ev.referral && ev.referral.ref) || (msg && msg.referral && msg.referral.ref) || (ev.postback && ev.postback.referral && ev.postback.referral.ref) || '');
+  const dedupeId = (msg && msg.mid) || (ev.postback && ev.postback.mid) || (ref ? `ref:${senderId}:${ev.timestamp || ''}:${ref}` : null);
   if (dedupeId && !store.once('m:' + dedupeId)) return;
-  if (!msg && !ev.postback) return; // reads, reactions etc.
+  if (!msg && !ev.postback && !ref) return; // reads, reactions etc.
+  if (ref && !msg && !ev.postback) {
+    const { c } = getContact(senderId);
+    c.lastInbound = new Date().toISOString(); store.contacts.save(c);
+    if (!c.username) await enrich(c).catch(() => {});
+    return startRef(ref, c);
+  }
 
   const { c, isNew } = getContact(senderId);
   c.lastInbound = new Date().toISOString();
   c.unread = (c.unread || 0) + 1;
-  if (isNew || !c.username) await enrich(c).catch(() => {});
+  if (isNew || (!c.username && !c.name)) await enrich(c).catch(() => {});
 
   const text = msg ? (msg.text || '') : (ev.postback.title || '');
   const isMention = msg && (msg.attachments || []).some(a => a.type === 'story_mention');
@@ -502,6 +511,7 @@ async function onMessaging(ev) {
   if (msg && /^start$/i.test(text.trim()) && c.unsubscribed) { c.unsubscribed = false; store.contacts.save(c); }
 
   if (c.paused) return; // a human has taken over this chat
+  if (ref && await startRef(ref, c)) return;
 
   // Button taps / quick replies / ice breakers
   const payload = (ev.postback && ev.postback.payload) || (msg && msg.quick_reply && msg.quick_reply.payload) || '';
@@ -552,6 +562,14 @@ async function onMessaging(ev) {
     }
   }
   if (flow) return startFlow(flow, c, { reason });
+}
+
+async function startRef(ref, c) {
+  const flow = store.flows.get(String(ref).split(/[|:]/)[0]);
+  if (!flow || !flow.enabled) return false;
+  flow.stats = flow.stats || {}; flow.stats.refStarts = (flow.stats.refStarts || 0) + 1; store.flows.save(flow);
+  await startFlow(flow, c, { reason: 'ref link' });
+  return true;
 }
 
 function bumpNodeClick(flow, nodeId, btnId) {
@@ -627,7 +645,43 @@ async function onFacebookEntry(entry) {
   }
 }
 
+// Which workspace connected this WhatsApp number
+function wsForWa(phoneId) {
+  phoneId = String(phoneId || '');
+  if (!phoneId) return null;
+  for (const ws of store.workspaces()) {
+    const s = store.ensureSettings(ws);
+    if (s.wa && String(s.wa.phoneId || '') === phoneId && s.wa.token) return ws;
+  }
+  return null;
+}
+// WhatsApp messages, reshaped into the Messenger format the engine uses
+async function onWhatsAppValue(v) {
+  const names = {};
+  for (const ct of v.contacts || []) names[ct.wa_id] = ct.profile && ct.profile.name;
+  for (const m of v.messages || []) {
+    const sender = { id: 'wa_' + m.from };
+    if (names[m.from]) { const { c } = getContact(sender.id, { name: names[m.from] }); c.ch = 'wa'; if (!c.name) c.name = names[m.from]; store.contacts.save(c); }
+    const br = m.interactive && (m.interactive.button_reply || m.interactive.list_reply);
+    let ev;
+    if (br) ev = { sender, recipient: { id: 'wa' }, timestamp: m.timestamp, postback: { mid: m.id, payload: br.id, title: br.title } };
+    else if (m.button) ev = { sender, recipient: { id: 'wa' }, timestamp: m.timestamp, postback: { mid: m.id, payload: m.button.payload, title: m.button.text } };
+    else {
+      const text = (m.text && m.text.body) || (m.image && m.image.caption) || '';
+      ev = { sender, recipient: { id: 'wa' }, timestamp: m.timestamp, message: { mid: m.id, text, ...(m.type !== 'text' && !text ? { attachments: [{ type: m.type }] } : {}) } };
+    }
+    await onMessaging(ev).catch(e => store.log('error', 'WhatsApp handler: ' + e.message));
+  }
+}
+
 async function handleWebhook(body) {
+  if (body && body.object === 'whatsapp_business_account') {
+    for (const entry of body.entry || []) for (const ch of entry.changes || []) {
+      const v = ch.value || {}, ws = ch.field === 'messages' && wsForWa(v.metadata && v.metadata.phone_number_id);
+      if (ws) await store.runAs(ws, () => onWhatsAppValue(v));
+    }
+    return;
+  }
   if (!body || (body.object !== 'instagram' && body.object !== 'page')) return;
   for (const entry of body.entry || []) {
     const fbWs = body.object === 'page' ? wsForPage(entry.id) : null;

@@ -24,6 +24,17 @@ window.nid = () => Math.random().toString(36).slice(2, 9);
       },
     },
     {
+      key: 'sell_dm', emoji: '💳', title: 'Sell from DM (Razorpay / UPI)', desc: 'Comment a keyword, get the product details and a Pay button. Paste your Razorpay payment link.',
+      build() {
+        const b = btn('Show me');
+        const a = msg(380, 80, "Hey {first_name}! 👋 Here's what you get:\n\n✅ Point one\n✅ Point two\n✅ Point three\n\nPrice: ₹499 (instant access)", { buttons: [b] });
+        const pay = btn('Pay ₹499', 'url', 'https://rzp.io/');
+        const c = msg(720, 80, 'Pay securely by UPI or card 👇\nYou get access right after payment.', { buttons: [pay] });
+        b.next = c.id;
+        return pack('Sell from DM', { type: 'comment', keywords: ['BUY'], publicReplies: replies }, [a, c]);
+      },
+    },
+    {
       key: 'comment_email', emoji: '📧', title: 'Comment → collect email → link', desc: 'Grow your email list: ask for an email in DMs before sending the freebie.',
       build() {
         const b = btn('Yes, send it!');

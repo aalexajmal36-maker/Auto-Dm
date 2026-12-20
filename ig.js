@@ -46,13 +46,45 @@ const raw = id => String(id).replace(/^fb_/, '');
 const PAGE = () => '/' + (fbs().pageId || '');
 const fbCall = (method, path, body, opts = {}) => call(method, path, body, { ...opts, mode: 'facebook', token: opts.token || fbs().token });
 
+// ---- WhatsApp (Cloud API) ----
+// Contacts are "wa_<phone>". Messenger-style messages (text, buttons, quick replies, images) are converted to WhatsApp's format.
+const was = () => store.settings().wa || {};
+const isWa = id => String(id || '').startsWith('wa_');
+const waCall = (method, path, body, opts = {}) => call(method, path, body, { ...opts, mode: 'facebook', token: opts.token || was().token });
+const cut = (t, n) => String(t || '').slice(0, n);
+function toWhatsApp(m) {
+  const qr = (m.quick_replies || []).map(q => ({ id: q.payload, title: q.title }));
+  const p = m.attachment && m.attachment.payload;
+  let body = m.text || '', image = '', buttons = [...qr], urls = [];
+  if (m.attachment && m.attachment.type === 'image') image = p.url;
+  if (p && p.template_type === 'button') { body = p.text; }
+  if (p && p.template_type === 'generic') { const e = p.elements[0] || {}; body = [e.title, e.subtitle].filter(Boolean).join(''); image = e.image_url || ''; p.buttons = e.buttons; }
+  for (const b of (p && p.buttons) || []) {
+    if (b.type === 'web_url') urls.push(b); else buttons.push({ id: b.payload, title: b.title });
+  }
+  if (image && !body && !buttons.length && !urls.length) return { type: 'image', image: { link: image } };
+  const header = image ? { type: 'image', image: { link: image } } : undefined;
+  // One link and no reply buttons: a proper link button
+  if (urls.length === 1 && !buttons.length) return { type: 'interactive', interactive: { type: 'cta_url', header, body: { text: cut(body || ' ', 1024) }, action: { name: 'cta_url', parameters: { display_text: cut(urls[0].title, 20), url: urls[0].url } } } };
+  // Other links go into the text
+  if (urls.length) body = [body, ...urls.map(u => `${u.title}: ${u.url}`)].filter(Boolean).join('\n\n');
+  if (buttons.length) return { type: 'interactive', interactive: { type: 'button', header, body: { text: cut(body || ' ', 1024) }, action: { buttons: buttons.slice(0, 3).map(b => ({ type: 'reply', reply: { id: cut(b.id, 256), title: cut(b.title, 20) } })) } } };
+  if (image) return { type: 'image', image: { link: image, caption: cut(body, 1024) } };
+  return { type: 'text', text: { body: cut(body || ' ', 4096), preview_url: /https?:\/\//.test(body) } };
+}
+async function sendWa(to, m) {
+  const j = await waCall('POST', `/${was().phoneId}/messages`, { messaging_product: 'whatsapp', recipient_type: 'individual', to: raw(to).replace(/^wa_/, ''), ...toWhatsApp(m) });
+  return { ...j, message_id: (j.messages && j.messages[0] && j.messages[0].id) || j.message_id };
+}
+
 // recipient: { id } for a normal DM, { comment_id } for a private reply to a comment
 const send = (recipient, message) => {
+  if (isWa(recipient.id)) return sendWa(recipient.id, message);
   if (isFb(recipient.id)) return fbCall('POST', PAGE() + '/messages', { recipient: { id: raw(recipient.id) }, messaging_type: 'RESPONSE', message });
   if (isFbObj(recipient.comment_id)) return fbCall('POST', PAGE() + '/messages', { recipient: { comment_id: recipient.comment_id }, message });
   return call('POST', SELF() + '/messages', { recipient, message });
 };
-const sendAction = (id, action) => (isFb(id)
+const sendAction = (id, action) => isWa(id) ? Promise.resolve() : (isFb(id)
   ? fbCall('POST', PAGE() + '/messages', { recipient: { id: raw(id) }, sender_action: action })
   : call('POST', SELF() + '/messages', { recipient: { id }, sender_action: action })).catch(() => {});
 const replyToComment = (commentId, text) => isFbObj(commentId)
@@ -60,7 +92,7 @@ const replyToComment = (commentId, text) => isFbObj(commentId)
   : call('POST', `/${commentId}/replies`, { message: text });
 
 async function profile(igsid) {
-  if (DRY()) return {};
+  if (DRY() || isWa(igsid)) return {};
   if (isFb(igsid)) {
     try { const p = await fbCall('GET', `/${raw(igsid)}?fields=first_name,last_name,profile_pic`); return { name: [p.first_name, p.last_name].filter(Boolean).join(' '), profile_pic: p.profile_pic }; }
     catch (e) { return {}; }
@@ -69,7 +101,7 @@ async function profile(igsid) {
   catch (e) { return {}; }
 }
 async function isFollower(igsid) {
-  if (DRY() || isFb(igsid)) return null;
+  if (DRY() || isFb(igsid) || isWa(igsid)) return null;
   const p = await profile(igsid);
   return typeof p.is_user_follow_business === 'boolean' ? p.is_user_follow_business : null;
 }
@@ -114,7 +146,7 @@ async function listComments(mediaId, maxPages = 10) {
 }
 
 const me = t => call('GET', '/me?fields=user_id,username,name,profile_picture_url,account_type,followers_count', null, { token: t, real: true, mode: 'instagram' });
-const subscribe = t => call('POST', '/me/subscribed_apps?subscribed_fields=comments,messages,messaging_postbacks,messaging_seen', null, { token: t, real: true, mode: 'instagram' });
+const subscribe = t => call('POST', '/me/subscribed_apps?subscribed_fields=comments,messages,messaging_postbacks,messaging_seen,messaging_referral', null, { token: t, real: true, mode: 'instagram' });
 
 // Unified login: find which Instagram account a business token can manage.
 // Meta sometimes leaves the account out of the token (e.g. app and account in the same business portfolio),
@@ -156,7 +188,7 @@ async function discoverFacebook(t, fallbackId, all) {
   err.notes = notes.join(' | ');
   throw err;
 }
-const subscribeFacebook = (t, igId) => call('POST', `/${igId}/subscribed_apps?subscribed_fields=comments,messages,messaging_postbacks,messaging_seen`, null, { token: t, real: true, mode: 'facebook' });
+const subscribeFacebook = (t, igId) => call('POST', `/${igId}/subscribed_apps?subscribed_fields=comments,messages,messaging_postbacks,messaging_seen,messaging_referral`, null, { token: t, real: true, mode: 'facebook' });
 
 function setIceBreakers(items) {
   if (!items.length) return call('DELETE', SELF() + '/messenger_profile', { fields: ['ice_breakers'], platform: 'instagram' });
@@ -211,7 +243,15 @@ async function pagesFromCode(code, redirectUri) {
   const j = await call('GET', '/me/accounts?fields=id,name,access_token,picture{url}&limit=50', null, { token: userToken, real: true, mode: 'facebook' });
   return (j.data || []).filter(p => p.access_token).map(p => ({ pageId: String(p.id), name: p.name, token: p.access_token, pic: p.picture && p.picture.data && p.picture.data.url }));
 }
-const subscribePage = (pageId, t) => call('POST', `/${pageId}/subscribed_apps?subscribed_fields=feed,messages,messaging_postbacks,message_echoes`, null, { token: t, real: true, mode: 'facebook' });
+const subscribePage = (pageId, t) => call('POST', `/${pageId}/subscribed_apps?subscribed_fields=feed,messages,messaging_postbacks,message_echoes,messaging_referrals`, null, { token: t, real: true, mode: 'facebook' });
+
+// WhatsApp: check the number with the given token, and subscribe our app to the WhatsApp Business Account
+async function waConnect({ phoneId, wabaId, token: t }) {
+  if (DRY() && t === 'watest') return { phoneId, wabaId, token: t, number: '919876543210', name: 'Test Business' };
+  const p = await call('GET', `/${phoneId}?fields=display_phone_number,verified_name`, null, { token: t, real: true, mode: 'facebook' });
+  await call('POST', `/${wabaId}/subscribed_apps`, null, { token: t, real: true, mode: 'facebook' });
+  return { phoneId: String(phoneId), wabaId: String(wabaId), token: t, number: String(p.display_phone_number || '').replace(/\D/g, ''), name: p.verified_name || '' };
+}
 
 async function refreshToken(t) {
   const q = new URLSearchParams({ grant_type: 'ig_refresh_token', access_token: t });
@@ -220,4 +260,4 @@ async function refreshToken(t) {
   return { token: l.access_token, expiresAt: Date.now() + (l.expires_in || 5184000) * 1000 };
 }
 
-module.exports = { isFb, isFbObj, listPosts, authUrlPage, pagesFromCode, subscribePage, listComments, mediaTime, MODE, discoverFacebook, subscribeFacebook, authUrlFacebook, exchangeCodeFacebook, call, send, sendAction, replyToComment, profile, isFollower, listMedia, me, subscribe, setIceBreakers, authUrl, exchangeCode, refreshToken, sent, DRY };
+module.exports = { isWa, toWhatsApp, waConnect, isFb, isFbObj, listPosts, authUrlPage, pagesFromCode, subscribePage, listComments, mediaTime, MODE, discoverFacebook, subscribeFacebook, authUrlFacebook, exchangeCodeFacebook, call, send, sendAction, replyToComment, profile, isFollower, listMedia, me, subscribe, setIceBreakers, authUrl, exchangeCode, refreshToken, sent, DRY };

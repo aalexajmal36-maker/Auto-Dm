@@ -7,7 +7,7 @@ const vm = require('vm');
 
 const PORT = 3977, BASE = `http://localhost:${PORT}`;
 const dataDir = process.env.SIM_DATA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'flowdm-'));
-const env = { ...process.env, PORT, DRY_RUN: 'true', DATA_DIR: dataDir, IG_USER_ID: 'ME', PUBLIC_URL: 'https://flowdm.test', IG_APP_SECRET: '', ADMIN_PASSWORD: '', MONGODB_URI: '' };
+const env = { ...process.env, PORT, DRY_RUN: 'true', DATA_DIR: dataDir, IG_USER_ID: 'ME', IG_USERNAME: 'designwale', PUBLIC_URL: 'https://flowdm.test', IG_APP_SECRET: '', ADMIN_PASSWORD: '', MONGODB_URI: '' };
 const srv = spawn('node', [path.join(__dirname, '..', 'server.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
 let out = '';
 srv.stdout.on('data', d => { out += d; });
@@ -287,6 +287,19 @@ const payloadOf = (line, kind = 'B') => { const m = line.match(new RegExp(`"(${k
   check('Free plan: 4th live automation is blocked with upgrade message', over.status === 403 && over.body.upgrade === true);
   check('customer: logout ends the session', (await as('A', 'POST', '/api/auth/logout')).status === 200);
 
+  // ---- Ref links & QR codes ----
+  const links = (await req('GET', `/api/flows/${fLink.id}/links`)).body;
+  check('share link for Instagram', links.links && links.links[0] && links.links[0].to === 'ig');
+  const go = await req('GET', `/go/${fLink.id}?to=ig`, null, false);
+  check('ref link opens ig.me with ref', go.status === 302 && go.headers.get('location') === `https://ig.me/m/designwale?ref=${fLink.id}`);
+  check('QR code is an SVG', String((await req('GET', `/go/${fLink.id}/qr.svg?to=ig`)).body).startsWith('<svg'));
+  await hook({ object: 'instagram', entry: [{ id: 'ME', messaging: [{ sender: { id: 'u77' }, recipient: { id: 'ME' }, timestamp: 1, referral: { ref: fLink.id, source: 'IG_ME', type: 'OPEN_THREAD' } }] }] });
+  await sleep(200);
+  check('opening a ref link starts that automation', sends().some(l => l.includes('"recipient":{"id":"u77"}') && l.includes('Thanks for commenting')));
+  const lk2 = (await req('GET', `/api/flows/${fLink.id}/links`)).body;
+  check('link opens and starts counted', lk2.stats.opens >= 1 && lk2.stats.starts >= 1);
+  check('unknown ref link → 404', (await req('GET', '/go/nope?to=ig', null, false)).status === 404);
+
   // ---- Facebook Page: comment → Messenger private reply → button → link ----
   check('connect a Facebook Page', (await req('POST', '/api/facebook/test-connect', { pageId: '555', name: 'Design Wale Bhaiya' })).status === 200);
   check('settings show the Page', ((await req('GET', '/api/settings')).body.connection.facebook || {}).name === 'Design Wale Bhaiya');
@@ -306,6 +319,31 @@ const payloadOf = (line, kind = 'B') => { const m = line.match(new RegExp(`"(${k
   await hook({ object: 'page', entry: [{ id: '999', changes: [{ field: 'feed', value: { item: 'comment', verb: 'add', comment_id: '7_7', post_id: '999_7', message: 'LINK', from: { id: '1' } } }] }] }); await sleep(100);
   check('events for unconnected Pages ignored', !sends().some(l => l.includes('"comment_id":"7_7"')));
   check('disconnect Facebook Page', (await req('POST', '/api/facebook/disconnect')).status === 200 && !(await req('GET', '/api/settings')).body.connection.facebook);
+
+  // ---- WhatsApp ----
+  check('WhatsApp connect needs all three values', (await req('POST', '/api/whatsapp/connect', { phoneId: '1' })).status === 400);
+  check('connect WhatsApp', (await req('POST', '/api/whatsapp/connect', { phoneId: '1234567', wabaId: '7654321', token: 'watest' })).status === 200);
+  check('settings show WhatsApp number', ((await req('GET', '/api/settings')).body.connection.whatsapp || {}).number === '919876543210');
+  const waMsg = (id, from, body, extra) => ({ object: 'whatsapp_business_account', entry: [{ id: '7654321', changes: [{ field: 'messages', value: { messaging_product: 'whatsapp', metadata: { phone_number_id: '1234567' }, contacts: [{ wa_id: from, profile: { name: 'Ravi Kumar' } }], messages: [{ id, from, timestamp: '1', type: extra ? 'interactive' : 'text', ...(extra || { text: { body } }) }] } }] }] });
+  await hook(waMsg('wam1', '919900000001', 'I want to hire you')); await sleep(250);
+  const was = sends().filter(l => l.includes('/1234567/messages') && l.includes('"to":"919900000001"'));
+  check('WhatsApp keyword → reply from your number', was.length >= 1 && was[0].includes('"messaging_product":"whatsapp"'));
+  const wac = (await req('GET', '/api/contacts/wa_919900000001')).body;
+  check('WhatsApp contact saved with name', (wac.contact || wac).name === 'Ravi Kumar');
+  await hook(waMsg('wam2', '919900000001', 'Ravi')); await sleep(250);
+  check('WhatsApp answer continues the automation', sends().filter(l => l.includes('"to":"919900000001"')).length > was.length);
+  const igm = require('../ig.js');
+  const wb = igm.toWhatsApp({ attachment: { type: 'template', payload: { template_type: 'button', text: 'Pick one', buttons: [{ type: 'postback', title: 'Yes please', payload: 'B|f|n|b' }, { type: 'postback', title: 'No', payload: 'B|f|n|c' }] } } });
+  check('Messenger buttons → WhatsApp reply buttons', wb.type === 'interactive' && wb.interactive.type === 'button' && wb.interactive.action.buttons[0].reply.id === 'B|f|n|b');
+  const wlk = igm.toWhatsApp({ attachment: { type: 'template', payload: { template_type: 'button', text: 'Here', buttons: [{ type: 'web_url', title: 'Open link', url: 'https://x.co' }] } } });
+  check('link button → WhatsApp link button', wlk.interactive && wlk.interactive.type === 'cta_url' && wlk.interactive.action.parameters.url === 'https://x.co');
+  const wq = igm.toWhatsApp({ text: 'Budget?', quick_replies: [{ title: 'Under ₹5k', payload: 'Q|f|n|1' }] });
+  check('quick replies → WhatsApp buttons', wq.interactive && wq.interactive.action.buttons[0].reply.title === 'Under ₹5k');
+  await hook(waMsg('wam3', '919900000002', 'hire', null)); await hook({ object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: { metadata: { phone_number_id: '999' }, messages: [{ id: 'x9', from: '1', type: 'text', text: { body: 'hire' } }] } }] }] }); await sleep(200);
+  check('messages to other WhatsApp numbers ignored', !sends().some(l => l.includes('"to":"1"')));
+  const wgo = await req('GET', `/go/${fLink.id}?to=wa`, null, false);
+  check('WhatsApp link opens wa.me with keyword', wgo.status === 302 && wgo.headers.get('location') === 'https://wa.me/919876543210?text=LINK');
+  check('disconnect WhatsApp', (await req('POST', '/api/whatsapp/disconnect')).status === 200);
 
   // ---- website: landing for visitors, waitlist, legal pages ----
   const savedCookie = cookie; cookie = '';

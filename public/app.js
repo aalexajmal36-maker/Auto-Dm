@@ -22,14 +22,36 @@ function ago(iso) {
 }
 const initials = c => esc((c.name || c.username || '?').replace('@', '').slice(0, 1).toUpperCase());
 const avatar = (c, size = 36) => c.pic ? `<img class="av" src="${esc(c.pic)}" style="width:${size}px;height:${size}px" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'av',textContent:'${initials(c)}'}))">` : `<div class="av" style="width:${size}px;height:${size}px">${initials(c)}</div>`;
-const cname = c => c.username ? '@' + c.username : (c.name || (String(c.id).startsWith('fb_') ? 'Facebook user' : 'Instagram user'));
-const chtag = c => String(c.id).startsWith('fb_') ? ' <span class="fbtag">Facebook</span>' : '';
+const cname = c => c.username ? '@' + c.username : (c.name || (String(c.id).startsWith('fb_') ? 'Facebook user' : String(c.id).startsWith('wa_') ? '+' + String(c.id).slice(3) : 'Instagram user'));
+const chtag = c => String(c.id).startsWith('fb_') ? ' <span class="fbtag">Facebook</span>' : String(c.id).startsWith('wa_') ? ' <span class="fbtag watag">WhatsApp</span>' : '';
 const TRIG = {
   comment: { e: '💬', t: 'Comment on post or reel' }, dm: { e: '✉️', t: 'DM keyword' }, story_reply: { e: '📸', t: 'Story reply' },
   story_mention: { e: '📣', t: 'Story mention' }, welcome: { e: '👋', t: 'Welcome (first DM)' }, default: { e: '🤖', t: 'Default reply' }, none: { e: '🔗', t: 'No trigger (used by buttons, broadcasts)' },
 };
 const DOT = { run: '#e6286f', lead: '#14935f', error: '#d93a42', skip: '#c4c4cc', system: '#b26a00', handoff: '#0f0f14', broadcast: '#6b6b76' };
 
+// Ref link + QR code for one automation, per connected channel
+async function shareLinks(f) {
+  const r = await api('GET', `/api/flows/${f.id}/links`);
+  if (!r.links.length) return modal('Share link', '<p class="muted">Connect Instagram, a Facebook Page or WhatsApp in Settings first.</p><br><a class="btn primary" href="#/settings" data-x>Open Settings</a>');
+  const body = h(`<div><p class="muted small" style="margin:0 0 14px">Anyone who opens this link or scans the QR code starts a chat with you, and <b>${esc(f.name)}</b> runs straight away${f.enabled ? '' : ' <span style="color:var(--err)">(turn the automation on first)</span>'}. Put it in your bio, YouTube descriptions, stories or posters.</p>
+    ${r.links.length > 1 ? `<div class="seg" id="shch" style="margin-bottom:14px">${r.links.map((l, i) => `<button data-i="${i}" class="${i ? '' : 'on'}">${l.label}</button>`).join('')}</div>` : ''}
+    <div id="shbox"></div><p class="small muted" style="margin:14px 0 0">${r.stats.opens} link opens · ${r.stats.starts} chats started from links</p></div>`);
+  const show = i => {
+    const l = r.links[i];
+    $('#shbox', body).innerHTML = `<div class="copy"><code>${esc(l.url)}</code><button class="btn sm" id="shcp">Copy</button></div>
+      <div style="display:flex;gap:16px;align-items:center;margin-top:14px;flex-wrap:wrap"><img src="${esc(l.qr)}" alt="QR code" style="width:150px;height:150px;border:1px solid var(--line);border-radius:12px;padding:6px;background:#fff">
+      <div><a class="btn primary" href="${esc(l.qr)}&download=1" download>Download QR code</a><div class="small muted" style="margin-top:8px;max-width:220px">SVG file, sharp at any size, ready for posters and slides.</div></div></div>`;
+    $('#shcp', body).onclick = () => { navigator.clipboard.writeText(l.url); toast('Link copied'); };
+    $$('#shch button', body).forEach(b => b.classList.toggle('on', +b.dataset.i === i));
+  };
+  modal('Share link and QR code', body);
+  $$('#shch button', body).forEach(b => b.onclick = () => show(+b.dataset.i));
+  show(0);
+}
+
+addEventListener('hashchange', () => $$('.modal').forEach(m => m.remove()));
+addEventListener('keydown', e => { if (e.key === 'Escape') { const m = $$('.modal').pop(); if (m) m.remove(); } });
 function modal(title, body, { wide, footer } = {}) {
   const m = h(`<div class="modal"><div class="box ${wide ? 'wide' : ''}"><div class="mh"><h2>${title}</h2><button class="btn icon" data-x>✕</button></div><div class="mb"></div>${footer ? '<div class="mf"></div>' : ''}</div></div>`);
   if (typeof body === 'string') $('.mb', m).innerHTML = body; else $('.mb', m).append(body);
@@ -205,7 +227,7 @@ Pages.automations = async (el, _id, params) => {
         return `<tr class="flowrow"><td><label class="switch" onclick="event.stopPropagation()"><input type="checkbox" data-tog="${f.id}" ${f.enabled ? 'checked' : ''}><span></span></label></td>
         <td class="click" onclick="location.hash='${f.quick ? '#/quick/' : '#/flow/'}${f.id}'" style="cursor:pointer"><div class="fname">${esc(f.name)}</div><div class="ttype">${tr.e} ${tr.t}${kw}</div></td>
         <td class="hide-m">${st.runs || 0}</td><td>${st.sent || 0}</td><td>${st.sent ? Math.round(((st.clicks || 0) / st.sent) * 100) + '%' : '—'}</td>
-        <td class="hide-m" style="text-align:right;white-space:nowrap"><button class="btn sm icon" data-dup="${f.id}" title="Duplicate">⧉</button> <button class="btn sm icon danger" data-del="${f.id}" title="Delete">🗑</button></td></tr>`;
+        <td style="text-align:right;white-space:nowrap"><button class="btn sm" data-share="${f.id}" title="Link and QR code">Share link</button> <span class="hide-m"><button class="btn sm icon" data-dup="${f.id}" title="Duplicate">⧉</button> <button class="btn sm icon danger" data-del="${f.id}" title="Delete">🗑</button></span></td></tr>`;
       }).join('')}</table>` : `<div class="empty"><div class="big">⚡</div>${filter === 'all' ? 'No automations yet. Start from a template, it takes 1 minute.' : 'Nothing here'}<br><br><button class="btn primary" onclick="Pages.newFlow()">Browse templates</button></div>`}</div></div>`;
     $('#newf').onclick = () => Pages.newFlow();
     $$('#seg button').forEach(b => b.onclick = () => draw(b.dataset.k));
@@ -216,6 +238,7 @@ Pages.automations = async (el, _id, params) => {
       if (badLink) { i.checked = false; return toast('A link button has no real link yet. Open the automation and add it.'); }
       f.enabled = i.checked; await api('PUT', '/api/flows/' + f.id, { enabled: f.enabled }); toast(f.enabled ? 'Automation is live ✅' : 'Automation paused');
     });
+    $$('[data-share]').forEach(b => b.onclick = e => { e.stopPropagation(); shareLinks(flows.find(x => x.id === b.dataset.share)); });
     $$('[data-dup]').forEach(b => b.onclick = async () => { const c = await api('POST', `/api/flows/${b.dataset.dup}/duplicate`); flows.unshift(c); draw(filter); toast('Duplicated'); });
     $$('[data-del]').forEach(b => b.onclick = async () => {
       if (!(await confirmBox('This automation and its stats will be deleted.'))) return;
@@ -425,6 +448,14 @@ Pages.settings = async (el, sub, params) => {
       <details style="margin-top:10px"><summary class="small" style="cursor:pointer;color:var(--brand)">More URLs Meta may ask for</summary><div class="small muted" style="margin-top:8px">OAuth redirect URI</div>${copy(s.redirectUrl)}<div class="small muted" style="margin-top:8px">Privacy policy URL</div>${copy(s.privacyUrl)}<div class="small muted" style="margin-top:8px">Data deletion URL</div>${copy(s.deletionUrl)}</details>
     </div></div>
 
+    <div class="card sect"><div class="hd"><h3>WhatsApp</h3><div class="small muted">Auto-reply to WhatsApp messages with the same automations: keywords, buttons, links and collecting details.</div></div><div class="bd">
+      ${c.whatsapp ? `<div class="row" style="margin-top:12px"><div class="av" style="width:44px;height:44px;background:#e7f8ee;color:#128c4a">WA</div><div class="grow"><b>${esc(c.whatsapp.name || 'WhatsApp Business')}</b><div class="small muted">+${esc(c.whatsapp.number)} · Connected</div></div><button class="btn danger sm" id="wadisc">Disconnect</button></div>`
+        : `<div class="small muted" style="margin:12px 0 10px">In Meta for Developers, open your app → <b>WhatsApp → API setup</b> and copy these three values. Use a permanent token (System user token) so it never expires.</div>
+        <label class="f">Phone number ID</label><input class="inp" id="waph" inputmode="numeric" placeholder="e.g. 123456789012345">
+        <label class="f">WhatsApp Business Account ID</label><input class="inp" id="wawb" inputmode="numeric" placeholder="e.g. 109876543210987">
+        <label class="f">Access token</label><input class="inp" id="watk" type="password" autocomplete="off" placeholder="EAA…">
+        <button class="btn primary" id="wago" style="margin-top:12px">Connect WhatsApp</button>`}
+    </div></div>
     <div class="card sect"><div class="hd"><h3>Facebook Page</h3><div class="small muted">Reply to comments on your Page's posts and to Messenger messages, with the same automations.</div></div><div class="bd">
       ${c.facebook ? `<div class="row" style="margin-top:12px">${c.facebook.pic ? `<img class="av" src="${esc(c.facebook.pic)}" style="width:44px;height:44px">` : '<div class="av" style="width:44px;height:44px">FB</div>'}<div class="grow"><b>${esc(c.facebook.name)}</b><div class="small muted">Connected · Messenger and Page comments</div></div><button class="btn danger sm" id="fbdisc">Disconnect</button></div>
         ${c.facebook.pages.length > 1 ? `<label class="f">Use this Page</label><div class="row"><select class="inp" id="fbsel">${c.facebook.pages.map(p => `<option value="${esc(p.pageId)}" ${p.pageId === c.facebook.pageId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select><button class="btn primary" id="fbgo">Switch</button></div>` : ''}`
@@ -477,6 +508,11 @@ Pages.settings = async (el, sub, params) => {
   };
   if ($('#igconnect')) $('#igconnect').onclick = popConnect('/auth/instagram', 'igconnect');
   if ($('#fbconnect')) $('#fbconnect').onclick = popConnect('/auth/facebook', 'fbconnect');
+  if ($('#wago')) $('#wago').onclick = async () => {
+    try { const r = await api('POST', '/api/whatsapp/connect', { phoneId: $('#waph').value, wabaId: $('#wawb').value, token: $('#watk').value }); toast('Connected WhatsApp +' + r.number); Pages.settings(el); }
+    catch (e) { toast(e.message); }
+  };
+  if ($('#wadisc')) $('#wadisc').onclick = async () => { if (await confirmBox('WhatsApp automations will stop until you reconnect.', 'Disconnect')) { await api('POST', '/api/whatsapp/disconnect'); Pages.settings(el); } };
   if ($('#fbdisc')) $('#fbdisc').onclick = async () => { if (await confirmBox('Facebook automations will stop until you reconnect.', 'Disconnect')) { await api('POST', '/api/facebook/disconnect'); Pages.settings(el); } };
   if ($('#fbgo')) $('#fbgo').onclick = async () => { try { const x = await api('POST', '/api/facebook/page', { pageId: $('#fbsel').value }); toast('Now using ' + x.name); Pages.settings(el); } catch (e) { toast(e.message); } };
   if ($('#disc')) $('#disc').onclick = async () => { if (await confirmBox('Automations will stop until you reconnect.', 'Disconnect')) { await api('POST', '/api/settings/disconnect'); Pages.settings(el); } };

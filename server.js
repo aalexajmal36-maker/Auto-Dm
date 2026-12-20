@@ -46,6 +46,36 @@ app.post('/webhook', (req, res) => {
   engine.handleWebhook(req.body).catch(e => store.log('error', 'Webhook crashed: ' + e.message));
 });
 
+// ===================== Ref links & QR codes =====================
+// /go/<automation>?w=<workspace>&to=ig|fb|wa opens a chat with your account and starts that automation
+function refTarget(flow, to) {
+  const s = store.settings(), i = s.ig || {}, f = s.fb || {}, w = s.wa || {};
+  if (to === 'fb' && f.pageId) return `https://m.me/${f.pageId}?ref=${flow.id}`;
+  if (to === 'wa' && w.number) {
+    const t = flow.trigger || {}, kw = (t.keywords || [])[0];
+    return `https://wa.me/${String(w.number).replace(/\D/g, '')}?text=${encodeURIComponent(kw || flow.refText || 'Hi')}`;
+  }
+  const user = i.username || (store.currentWs() === 'main' ? process.env.IG_USERNAME : '');
+  return user ? `https://ig.me/m/${user}?ref=${flow.id}` : null;
+}
+app.get('/go/:flowId', (req, res, next) => store.runAs(String(req.query.w || 'main'), next), (req, res) => {
+  const flow = store.flows.get(req.params.flowId);
+  const url = flow && refTarget(flow, String(req.query.to || 'ig'));
+  if (!url) return res.status(404).send('<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><body style="font-family:system-ui;padding:40px 20px;text-align:center"><h2>This link isn\'t active</h2></body>');
+  flow.stats = flow.stats || {}; flow.stats.linkOpens = (flow.stats.linkOpens || 0) + 1; store.flows.save(flow);
+  res.redirect(302, url);
+});
+app.get('/go/:flowId/qr.svg', (req, res, next) => store.runAs(String(req.query.w || 'main'), next), async (req, res) => {
+  const flow = store.flows.get(req.params.flowId);
+  if (!flow) return res.status(404).end();
+  const ws = store.currentWs(), q = new URLSearchParams({ to: String(req.query.to || 'ig') });
+  if (ws !== 'main') q.set('w', ws);
+  const link = `${baseUrl(req)}/go/${flow.id}?${q}`;
+  const svg = await require('qrcode').toString(link, { type: 'svg', margin: 2, color: { dark: '#0F0F14', light: '#FFFFFF' } });
+  res.type('image/svg+xml');
+  if (req.query.download) res.set('Content-Disposition', `attachment; filename="${(flow.name || 'automation').replace(/[^\w -]/g, '').trim() || 'automation'} QR.svg"`);
+  res.send(svg);
+});
 // ===================== Tracked links =====================
 app.get('/r/:flowId/:nodeId/:btnId', (req, res, next) => store.runAs(String(req.query.w || 'main'), next), (req, res) => {
   const flow = store.flows.get(req.params.flowId);
@@ -160,6 +190,17 @@ function cleanFlow(b, old = {}) {
   };
 }
 app.get('/api/flows', auth, (_req, res) => res.json(store.flows.all().sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))));
+app.get('/api/flows/:id/links', auth, (req, res) => {
+  const flow = store.flows.get(req.params.id);
+  if (!flow) return res.status(404).json({ error: 'Not found' });
+  const s = store.settings(), ws = store.currentWs(), out = [];
+  const add = (to, label, ok) => { if (!ok) return; const q = new URLSearchParams({ to }); if (ws !== 'main') q.set('w', ws); out.push({ to, label, url: `${baseUrl(req)}/go/${flow.id}?${q}`, qr: `/go/${flow.id}/qr.svg?${q}` }); };
+  add('ig', 'Instagram', (s.ig || {}).username || (ws === 'main' && process.env.IG_USERNAME));
+  add('fb', 'Facebook Messenger', (s.fb || {}).pageId);
+  add('wa', 'WhatsApp', (s.wa || {}).number);
+  res.json({ links: out, stats: { opens: (flow.stats || {}).linkOpens || 0, starts: (flow.stats || {}).refStarts || 0 } });
+});
+
 app.get('/api/flows/:id', auth, (req, res) => { const f = store.flows.get(req.params.id); f ? res.json(f) : res.sendStatus(404); });
 // When a post automation goes live, also send to people who already commented (within Instagram's 7-day limit)
 const catchUpSoon = f => { if (f && f.enabled && f.trigger && f.trigger.type === 'comment' && (f.trigger.mediaIds || []).length) setTimeout(() => engine.catchUp({ flowId: f.id }).catch(() => {}), 1500); return f; };
@@ -264,7 +305,8 @@ app.post('/api/broadcasts', auth, (req, res) => {
 function connection() {
   const i = store.settings().ig || {};
   const f = store.settings().fb || {};
-  return { facebook: f.token ? { pageId: f.pageId, name: f.name, pic: f.pic || '', pages: (f.pages || []).map(p => ({ pageId: p.pageId, name: p.name })) } : null,
+  const w = store.settings().wa || {};
+  return { whatsapp: w.token ? { number: w.number, name: w.name } : null, facebook: f.token ? { pageId: f.pageId, name: f.name, pic: f.pic || '', pages: (f.pages || []).map(p => ({ pageId: p.pageId, name: p.name })) } : null,
     storage: store.storageStatus(), connected: Boolean(i.token || process.env.IG_ACCESS_TOKEN), username: i.username || '', pic: i.pic || '', userId: i.userId || process.env.IG_USER_ID || '', expiresAt: i.expiresAt || null, oauthReady: Boolean(process.env.IG_APP_ID && process.env.IG_APP_SECRET), dryRun: ig.DRY() };
 }
 app.get('/api/settings', auth, (req, res) => {
@@ -405,6 +447,20 @@ app.post('/api/facebook/page', auth, async (req, res) => {
   if (!p) return res.status(400).json({ error: 'Page not found. Connect Facebook again.' });
   try { const r = await usePage(p); res.json({ ok: true, name: r.name }); } catch (e) { res.status(400).json({ error: e.message }); }
 });
+// WhatsApp (Cloud API): Phone number ID + WhatsApp Business Account ID + access token, typed in by the user
+app.post('/api/whatsapp/connect', auth, async (req, res) => {
+  const b = req.body || {}, phoneId = String(b.phoneId || '').trim(), wabaId = String(b.wabaId || '').trim(), token = String(b.token || '').trim();
+  if (!/^\d{6,}$/.test(phoneId) || !/^\d{6,}$/.test(wabaId) || token.length < 20 && token !== 'watest') return res.status(400).json({ error: 'Enter the Phone number ID, WhatsApp Business Account ID and access token from Meta → WhatsApp → API setup.' });
+  const other = store.workspaces().find(ws => ws !== store.currentWs() && (store.ensureSettings(ws).wa || {}).phoneId === phoneId && store.ensureSettings(ws).wa.token);
+  if (other) return res.status(400).json({ error: 'This WhatsApp number is already connected to another AutoDM Pro account.' });
+  try {
+    const w = await ig.waConnect({ phoneId, wabaId, token });
+    const s = store.settings(); s.wa = { ...w, connectedAt: new Date().toISOString() }; store.settingsCol.save(s);
+    store.log('system', `Connected WhatsApp +${w.number}`);
+    res.json({ ok: true, number: w.number, name: w.name });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+app.post('/api/whatsapp/disconnect', auth, (_req, res) => { const s = store.settings(); s.wa = {}; store.settingsCol.save(s); res.json({ ok: true }); });
 app.post('/api/facebook/disconnect', auth, (_req, res) => { const s = store.settings(); s.fb = {}; store.settingsCol.save(s); res.json({ ok: true }); });
 // Tests (dry run only): connect a fake Page
 if (ig.DRY()) app.post('/api/facebook/test-connect', auth, async (req, res) => {
