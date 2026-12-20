@@ -395,9 +395,18 @@ Pages.settings = async (el, sub, params) => {
 
     <div class="card sect"><div class="hd"><h3>Integrations</h3><div class="small muted">Send every new lead to Google Sheets, Make, Zapier or Pabbly with a webhook URL.</div></div><div class="bd"><label class="f">Webhook URL</label><div class="row"><input class="inp" id="whu" value="${esc(s.webhookUrl)}" placeholder="https://hook.eu1.make.com/…"><button class="btn primary" id="whsv">Save</button></div></div></div>
 
+    <div class="card sect"><div class="hd"><h3>Website waitlist</h3><div class="small muted">People who joined from your website, and contact-form messages.</div></div><div class="bd" id="wlbox"><div class="small muted">Loading…</div></div></div>
+
     ${s.passwordFromEnv ? '' : `<div class="card sect"><div class="hd"><h3>Password</h3></div><div class="bd"><div class="row" style="margin-top:12px"><input class="inp" type="password" id="npw" placeholder="New password"><button class="btn" id="npwb">Change</button></div></div></div>`}
   </div>`;
 
+  api('GET', '/api/waitlist').then(list => {
+    const box = $('#wlbox'); if (!box) return;
+    const signups = list.filter(w => w.kind !== 'contact'), msgs = list.filter(w => w.kind === 'contact');
+    box.innerHTML = list.length ? `<div class="row" style="justify-content:space-between;margin-bottom:10px"><b>${signups.length} signup${signups.length === 1 ? '' : 's'}${msgs.length ? `, ${msgs.length} message${msgs.length === 1 ? '' : 's'}` : ''}</b><a class="btn" href="/api/waitlist.csv">Download CSV</a></div>
+      <table class="t"><tr><th>Email</th><th class="hide-m">Instagram</th><th>Plan / message</th><th class="hide-m">When</th></tr>${list.slice(0, 50).map(w => `<tr><td>${esc(w.email)}</td><td class="hide-m">${esc(w.instagram || '')}</td><td class="small">${w.kind === 'contact' ? '💬 ' + esc((w.message || '').slice(0, 120)) : esc(w.plan || '')}</td><td class="small muted hide-m">${ago(w.at)}</td></tr>`).join('')}</table>`
+      : `<div class="small muted">No signups yet. Share your website link to start collecting them.</div>`;
+  }).catch(() => { const box = $('#wlbox'); if (box) box.innerHTML = '<div class="small muted">Couldn\'t load the waitlist. Refresh to try again.</div>'; });
   if ($('#acctsw')) api('GET', '/api/settings/accounts').then(r => {
     if (!r.accounts || r.accounts.length < 2) return;
     $('#acctsw').innerHTML = `<label class="f">Use this Instagram account</label><div class="row"><select class="inp" id="acsel">${r.accounts.map(a => `<option value="${a.id}" ${a.id === r.current ? 'selected' : ''}>@${esc(a.username)}</option>`).join('')}</select><button class="btn primary" id="acgo">Switch</button></div>`;

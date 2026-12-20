@@ -94,7 +94,7 @@ async function init() {
     fs.mkdirSync(DATA_DIR, { recursive: true });
     console.log('Storage: files in ' + DATA_DIR + (storageError ? ' — ' + storageError : ''));
   }
-  for (const n of ['settings', 'flows', 'contacts', 'jobs', 'logs', 'daily', 'broadcasts']) {
+  for (const n of ['settings', 'flows', 'contacts', 'jobs', 'logs', 'daily', 'broadcasts', 'waitlist']) {
     collections[n] = new Collection(n);
     await collections[n].load();
   }
@@ -150,5 +150,6 @@ module.exports = {
   get logs() { return collections.logs; },
   get daily() { return collections.daily; },
   get broadcasts() { return collections.broadcasts; },
+  get waitlist() { return collections.waitlist; },
   get settingsCol() { return collections.settings; },
 };
