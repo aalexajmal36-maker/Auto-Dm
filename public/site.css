@@ -255,3 +255,12 @@ textarea.field { min-height: 150px; resize: vertical; }
   .join { border-radius: 24px; }
   .faq summary { font-size: 17px; }
 }
+
+/* hero fixes after live review */
+.hero-body > .wrap { width: 100%; }
+.hero::before { background: linear-gradient(90deg, rgba(12,10,14,.9) 0%, rgba(12,10,14,.72) 34%, rgba(12,10,14,.15) 62%, rgba(12,10,14,0) 80%), linear-gradient(0deg, rgba(12,10,14,.55) 0%, transparent 30%); }
+.hero-copy { max-width: 560px; }
+.hero .f1 { right: 4%; top: 24%; left: auto; }
+.hero .f2 { right: 12%; top: 46%; left: auto; }
+.hero .f3 { right: 3%; top: 66%; left: auto; }
+@media (max-width: 1020px) { .hero .f1 { right: 4%; top: 16%; } .hero .f3 { right: 4%; top: auto; bottom: 110px; } }
