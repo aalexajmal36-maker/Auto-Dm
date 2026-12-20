@@ -19,13 +19,13 @@ function sitePage(title, body, { description = '' } = {}) {
 <header class="page-head"><div class="wrap"><nav class="nav" aria-label="Main">
 <a class="logo" href="/" aria-label="AutoDM Pro home"><span class="logo-mark" aria-hidden="true"></span>AutoDM<span class="logo-pro">Pro</span></a>
 <div class="nav-links"><a href="/#features">Features</a><a href="/#examples">Examples</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a></div>
-<div class="nav-right"><a class="nav-login" href="/app">Log in</a><a class="btn btn-sm" href="/#join">Join waitlist</a></div>
+<div class="nav-right"><a class="nav-login" href="/login">Log in</a><a class="btn btn-sm" href="/#join">Join waitlist</a></div>
 </nav></div></header>
 <main class="wrap"><article class="doc"><h1>${esc(title)}</h1>${body}</article></main>
 <footer><div class="wrap">
 <div class="foot-grid">
 <div><a class="logo" href="/" aria-label="AutoDM Pro home"><span class="logo-mark" aria-hidden="true"></span>AutoDM<span class="logo-pro">Pro</span></a><p>Instagram comment-to-DM automation for creators and small businesses.</p></div>
-<div><h4>Product</h4><a href="/#features">Features</a><a href="/#examples">Examples</a><a href="/#pricing">Pricing</a><a href="/app">Log in</a></div>
+<div><h4>Product</h4><a href="/#features">Features</a><a href="/#examples">Examples</a><a href="/#pricing">Pricing</a><a href="/login">Log in</a></div>
 <div><h4>Help</h4><a href="/#faq">FAQ</a><a href="/contact">Contact</a><a href="/data-deletion">Data deletion</a></div>
 <div><h4>Legal</h4><a href="/privacy">Privacy policy</a><a href="/terms">Terms of service</a><a href="/refunds">Refund policy</a></div>
 </div>
@@ -150,8 +150,9 @@ function mount(app, { loggedIn, auth }) {
     store.log('system', `New waitlist signup: ${email}${plan ? ' (' + plan + ')' : ''}`);
     res.json({ ok: true });
   });
-  app.get('/api/waitlist', auth, (_req, res) => res.json(store.waitlist.all().sort((a, b) => b.at.localeCompare(a.at))));
-  app.get('/api/waitlist.csv', auth, (_req, res) => {
+  const ownerOnly = (req, res, next) => req.ws === 'main' ? next() : res.status(403).json({ error: 'Only the owner can see this' });
+  app.get('/api/waitlist', auth, ownerOnly, (_req, res) => res.json(store.waitlist.all().sort((a, b) => b.at.localeCompare(a.at))));
+  app.get('/api/waitlist.csv', auth, ownerOnly, (_req, res) => {
     const q = v => `"${String(v || '').replace(/"/g, '""')}"`;
     const rows = store.waitlist.all().sort((a, b) => a.at.localeCompare(b.at))
       .map(w => [w.at, w.kind, w.email, w.instagram, w.plan, w.message].map(q).join(','));

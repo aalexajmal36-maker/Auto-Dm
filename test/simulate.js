@@ -253,6 +253,40 @@ const payloadOf = (line, kind = 'B') => { const m = line.match(new RegExp(`"(${k
   check('CSV export has emails', typeof csv === 'string' && csv.includes('neha@studio.in'));
   await hook({ object: 'instagram', entry: [{ messaging: [{ sender: { id: 'ME' }, recipient: { id: 'u4' }, message: { mid: 'e1', text: 'typed in IG app', is_echo: true } }] }] }); await sleep(100);
   check('messages you send from the Instagram app appear in Live Chat', (await req('GET', '/api/contacts/u4')).body.messages.some(m => m.text === 'typed in IG app'));
+  // ---- customer accounts: Google / mobile login, separate workspaces ----
+  const jar = {};
+  async function as(who, method, url, body) {
+    const r = await fetch(BASE + url, { method, headers: { 'Content-Type': 'application/json', cookie: jar[who] || '' }, body: body ? JSON.stringify(body) : undefined });
+    const sc = r.headers.get('set-cookie'); if (sc && /^fd[um]=/.test(sc)) jar[who] = sc.split(';')[0];
+    const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = t; }
+    return { status: r.status, body: j };
+  }
+  check('customer: not logged in → 401', (await as('A', 'GET', '/api/flows')).status === 401);
+  const la = await as('A', 'POST', '/api/auth/firebase', { idToken: 'test:uidA:asha@gmail.com' });
+  check('customer: Google login creates an account', la.status === 200 && la.body.ok && Boolean(jar.A));
+  await as('B', 'POST', '/api/auth/firebase', { idToken: 'test:uidB::+919999999999' });
+  check('customer: mobile OTP login works too', Boolean(jar.B));
+  check('customer: starts with an empty workspace (no owner data)', (await as('A', 'GET', '/api/flows')).body.length === 0 && (await as('A', 'GET', '/api/contacts')).body.total === 0);
+  const meA = (await as('A', 'GET', '/api/me')).body;
+  check('customer: on the Free plan', meA.plan.id === 'free' && meA.plan.liveFlows === 3 && meA.owner === false && meA.user.email === 'asha@gmail.com');
+  const cA = await as('A', 'POST', '/api/settings/token', { token: 'testig:IGA:asha.studio' });
+  check('customer: connects their own Instagram', cA.status === 200 && cA.body.username === 'asha.studio');
+  const cB = await as('B', 'POST', '/api/settings/token', { token: 'testig:IGA:asha.studio' });
+  check('customer: same Instagram cannot be connected twice', cB.status === 400 && /already connected/.test(cB.body.error));
+  const fA = (await as('A', 'POST', '/api/flows', { name: 'Asha guide', enabled: true, trigger: { type: 'comment', posts: 'all', keywords: ['guide'], match: 'contains' }, start: 'n1', nodes: { n1: { id: 'n1', type: 'message', data: { text: 'Here is Asha guide 🎁', buttons: [{ id: 'b1', title: 'Open', type: 'url', url: 'https://example.com/g' }] }, next: null } } })).body;
+  check('customer: creates an automation', Boolean(fA.id));
+  const ownerFlowsBefore = (await req('GET', '/api/flows')).body.length;
+  await hook({ object: 'instagram', entry: [{ id: 'IGA', changes: [{ field: 'comments', value: { id: 'ca1', text: 'guide pls', from: { id: 'fanA', username: 'fan_of_asha' }, media: { id: 'pA' } } }] }] }); await sleep(200);
+  check("customer: their Instagram comments run THEIR automation", sends().some(l => l.includes('"comment_id":"ca1"') && l.includes('Asha guide')));
+  check('customer: the commenter lands in their contacts only', (await as('A', 'GET', '/api/contacts/fanA')).status === 200 && (await req('GET', '/api/contacts/fanA')).status === 404 && (await as('B', 'GET', '/api/contacts/fanA')).status === 404);
+  check('owner: unaffected', (await req('GET', '/api/flows')).body.length === ownerFlowsBefore);
+  check('customer: tracked link carries their workspace', sends().some(l => l.includes('"comment_id":"ca1"') && /\/r\/[^"]*&w=/.test(l)));
+  const mkA = n => as('A', 'POST', '/api/flows', { name: 'F' + n, enabled: true, trigger: { type: 'dm', keywords: ['k' + n], match: 'contains' }, start: 'n1', nodes: { n1: { id: 'n1', type: 'message', data: { text: 'hi' }, next: null } } });
+  await mkA(2); await mkA(3);
+  const over = await mkA(4);
+  check('Free plan: 4th live automation is blocked with upgrade message', over.status === 403 && over.body.upgrade === true);
+  check('customer: logout ends the session', (await as('A', 'POST', '/api/auth/logout')).status === 200);
+
   // ---- website: landing for visitors, waitlist, legal pages ----
   const savedCookie = cookie; cookie = '';
   check('visitors see the landing page at /', String((await req('GET', '/')).body).includes("Every comment gets your DM"));

@@ -6,7 +6,13 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
+const { AsyncLocalStorage } = require('async_hooks');
+
 const DATA_DIR = path.resolve(process.env.DATA_DIR || './data');
+// ---- workspaces: every customer gets one; your original data is the 'main' workspace ----
+const als = new AsyncLocalStorage();
+const currentWs = () => (als.getStore() && als.getStore().ws) || 'main';
+const runAs = (ws, fn) => als.run({ ws: ws || 'main' }, fn);
 let mongoDb = null;
 const collections = {};
 
@@ -17,17 +23,23 @@ class Collection {
   save(obj) {
     if (!obj.id) obj.id = newId();
     obj.id = String(obj.id);
-    this.map.set(obj.id, obj); this.dirty.add(obj.id); this.removed.delete(obj.id);
+    const key = obj._key || obj.id;
+    this.map.set(key, obj); this.dirty.add(key); this.removed.delete(key);
     schedule(); return obj;
   }
   remove(id) { id = String(id); this.map.delete(id); this.dirty.delete(id); this.removed.add(id); schedule(); }
   async load() {
     if (mongoDb) {
       const docs = await mongoDb.collection(this.name).find({}).toArray();
-      for (const d of docs) { d.id = d._id; delete d._id; this.map.set(String(d.id), d); }
+      for (const d of docs) {
+        const key = String(d._id); delete d._id;
+        if (!d.id) d.id = key;
+        if (key !== d.id) d._key = key;
+        this.map.set(key, d);
+      }
     } else {
       const f = path.join(DATA_DIR, this.name + '.json');
-      if (fs.existsSync(f)) for (const d of JSON.parse(fs.readFileSync(f, 'utf8'))) this.map.set(String(d.id), d);
+      if (fs.existsSync(f)) for (const d of JSON.parse(fs.readFileSync(f, 'utf8'))) this.map.set(String(d._key || d.id), d);
     }
   }
   async flush() {
@@ -36,9 +48,10 @@ class Collection {
     this.dirty.clear(); this.removed.clear();
     if (mongoDb) {
       const ops = [
-        ...dirty.filter(id => this.map.has(id)).map(id => {
-          const { id: _x, ...rest } = this.map.get(id);
-          return { replaceOne: { filter: { _id: id }, replacement: rest, upsert: true } };
+        ...dirty.filter(k => this.map.has(k)).map(k => {
+          const { _key, ...rest } = this.map.get(k);
+          if (!_key) delete rest.id; // keep the original document shape for un-scoped records
+          return { replaceOne: { filter: { _id: k }, replacement: rest, upsert: true } };
         }),
         ...removed.map(id => ({ deleteOne: { filter: { _id: id } } })),
       ];
@@ -50,6 +63,24 @@ class Collection {
     }
   }
 }
+
+// A workspace's slice of a collection. Same API as Collection (get/all/save/remove).
+class View {
+  constructor(col) { this.col = col; }
+  key(id, ws = currentWs()) { return ws === 'main' ? String(id) : ws + '~' + id; }
+  get(id) { return this.col.map.get(this.key(id)); }
+  all() { const w = currentWs(); return this.col.all().filter(o => (o.ws || 'main') === w); }
+  save(obj) {
+    if (!obj.id) obj.id = newId();
+    obj.id = String(obj.id);
+    const w = obj._key || obj.ws ? (obj.ws || 'main') : currentWs();
+    if (w !== 'main') { obj.ws = w; obj._key = this.key(obj.id, w); }
+    return this.col.save(obj);
+  }
+  remove(id) { this.col.remove(this.key(id)); }
+  get size() { return this.all().length; }
+}
+const views = {};
 
 function newId() { return crypto.randomBytes(6).toString('hex'); }
 
@@ -94,42 +125,50 @@ async function init() {
     fs.mkdirSync(DATA_DIR, { recursive: true });
     console.log('Storage: files in ' + DATA_DIR + (storageError ? ' — ' + storageError : ''));
   }
-  for (const n of ['settings', 'flows', 'contacts', 'jobs', 'logs', 'daily', 'broadcasts', 'waitlist']) {
+  for (const n of ['settings', 'flows', 'contacts', 'jobs', 'logs', 'daily', 'broadcasts', 'waitlist', 'users']) {
     collections[n] = new Collection(n);
     await collections[n].load();
   }
-  // single settings document
-  if (!collections.settings.get('main')) collections.settings.save({ id: 'main' });
-  const s = collections.settings.get('main');
+  for (const n of SCOPED) views[n] = new View(collections[n]);
+  const s = ensureSettings('main');
   if (!s.sessionSecret) s.sessionSecret = crypto.randomBytes(32).toString('hex');
   if (!s.verifyToken) s.verifyToken = 'fdm_' + crypto.randomBytes(8).toString('hex');
-  if (!s.ai) s.ai = { enabled: false, baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', apiKey: '', instructions: '' };
-  if (!s.defaultReply) s.defaultReply = { mode: 'none', flowId: '' };
-  if (!s.processed) s.processed = [];
-  if (!s.sentPairs) s.sentPairs = [];
-  if (!s.tags) s.tags = [];
-  if (!s.fields) s.fields = ['email', 'phone'];
-  if (!s.iceBreakers) s.iceBreakers = [];
   collections.settings.save(s);
 }
+const SCOPED = ['flows', 'contacts', 'jobs', 'logs', 'daily', 'broadcasts'];
 
-const settings = () => collections.settings.get('main');
+const settingsId = ws => ws === 'main' ? 'main' : 'ws:' + ws;
+function ensureSettings(ws) {
+  const id = settingsId(ws);
+  let s = collections.settings.get(id), changed = false;
+  if (!s) { s = { id, createdAt: new Date().toISOString() }; changed = true; }
+  const def = (k, v) => { if (s[k] === undefined) { s[k] = v; changed = true; } };
+  def('ai', { enabled: false, baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', apiKey: '', instructions: '' });
+  def('defaultReply', { mode: 'none', flowId: '' });
+  def('processed', []); def('sentPairs', []); def('tags', []); def('fields', ['email', 'phone']); def('iceBreakers', []);
+  def('plan', ws === 'main' ? 'owner' : 'free');
+  if (changed) collections.settings.save(s);
+  return s;
+}
+// this workspace's settings (Instagram connection, plan, AI…)
+const settings = () => ensureSettings(currentWs());
+// app-wide settings (session secret, webhook verify token, owner password) always live on 'main'
+const main = () => collections.settings.get('main');
+const workspaces = () => collections.settings.all().map(s => s.id === 'main' ? 'main' : String(s.id).startsWith('ws:') ? s.id.slice(3) : null).filter(Boolean);
 
 // ---- small helpers used everywhere ----
 function log(type, message, extra = {}) {
-  const c = collections.logs;
+  const c = views.logs;
   c.save({ id: Date.now().toString(36) + newId().slice(0, 4), at: new Date().toISOString(), type, message, ...extra });
-  if (c.map.size > 600) {
-    const old = c.all().sort((a, b) => a.at.localeCompare(b.at)).slice(0, c.map.size - 500);
-    old.forEach(o => c.remove(o.id));
-  }
+  const all = c.all();
+  if (all.length > 600) all.sort((a, b) => a.at.localeCompare(b.at)).slice(0, all.length - 500).forEach(o => c.remove(o.id));
 }
 
 function bumpDaily(key, n = 1) {
   const day = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10); // IST day
-  const d = collections.daily.get(day) || { id: day };
+  const d = views.daily.get(day) || { id: day };
   d[key] = (d[key] || 0) + n;
-  collections.daily.save(d);
+  views.daily.save(d);
 }
 
 function once(key) {
@@ -143,13 +182,14 @@ function once(key) {
 
 module.exports = {
   storageStatus: () => ({ mongo: Boolean(mongoDb), error: storageError, configured: Boolean(process.env.MONGODB_URI) }),
-  init, flushAll, newId, log, bumpDaily, once, settings,
-  get flows() { return collections.flows; },
-  get contacts() { return collections.contacts; },
-  get jobs() { return collections.jobs; },
-  get logs() { return collections.logs; },
-  get daily() { return collections.daily; },
-  get broadcasts() { return collections.broadcasts; },
+  init, flushAll, newId, log, bumpDaily, once, settings, main, ensureSettings, workspaces, runAs, currentWs,
+  get flows() { return views.flows; },
+  get contacts() { return views.contacts; },
+  get jobs() { return views.jobs; },
+  get logs() { return views.logs; },
+  get daily() { return views.daily; },
+  get broadcasts() { return views.broadcasts; },
   get waitlist() { return collections.waitlist; },
+  get users() { return collections.users; },
   get settingsCol() { return collections.settings; },
 };

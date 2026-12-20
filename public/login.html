@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Log in | AutoDM Pro</title>
+<meta name="description" content="Log in to AutoDM Pro with Google or your mobile number.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23E6286F'/%3E%3Crect x='9' y='11' width='14' height='3' rx='1.5' fill='white'/%3E%3Crect x='9' y='17' width='14' height='3' rx='1.5' fill='white'/%3E%3C/svg%3E">
+<style>
+  .auth { min-height: 100svh; display: grid; grid-template-columns: 1fr 1fr; }
+  .auth-photo { position: relative; overflow: hidden; background: #1a1418; }
+  .auth-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .auth-photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(12,10,14,.05) 40%, rgba(12,10,14,.75)); }
+  .auth-quote { position: absolute; z-index: 2; left: 40px; right: 40px; bottom: 40px; color: #fff; }
+  .auth-quote .float { position: static; animation: none; display: inline-flex; margin-bottom: 12px; }
+  .auth-quote p { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.3; margin: 8px 0 0; max-width: 22em; }
+  .auth-side { display: flex; flex-direction: column; padding: 28px 40px; }
+  .auth-box { margin: auto 0; max-width: 400px; width: 100%; align-self: center; padding: 40px 0; }
+  .auth-box h1 { font-size: 34px; letter-spacing: -0.035em; }
+  .auth-box > p { color: var(--grey); margin: 10px 0 30px; }
+  .gbtn { width: 100%; justify-content: center; gap: 12px; background: #fff; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); padding: 15px 20px; }
+  .gbtn:hover { background: var(--mist); }
+  .or { display: flex; align-items: center; gap: 14px; color: var(--grey); font-size: 14px; margin: 22px 0; }
+  .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .phone-row { display: flex; gap: 8px; }
+  .cc { flex: none; width: 82px; text-align: center; }
+  .auth-box form { display: grid; gap: 12px; }
+  .auth-box label { display: grid; gap: 7px; font-size: 14px; font-weight: 500; color: var(--ink-2); }
+  .auth-box .btn[type=submit] { width: 100%; }
+  .msg { min-height: 1.5em; font-size: 15px; font-weight: 500; margin: 14px 0 0; }
+  .msg.err { color: #C11A59; }
+  .msg.ok { color: var(--green); }
+  .small-note { font-size: 13px; color: var(--grey); margin-top: 26px; line-height: 1.5; }
+  .small-note a { color: var(--ink-2); }
+  .linkish { background: none; border: 0; padding: 0; color: var(--ink-2); font: inherit; font-size: 14px; text-decoration: underline; cursor: pointer; justify-self: start; }
+  .hidden { display: none !important; }
+  @media (max-width: 900px) { .auth { grid-template-columns: 1fr; } .auth-photo { display: none; } .auth-side { padding: 20px; } }
+</style>
+</head>
+<body>
+<div class="auth">
+  <aside class="auth-photo" aria-hidden="true">
+    <img src="https://images.pexels.com/photos/41779463/pexels-photo-41779463.jpeg?auto=compress&cs=tinysrgb&w=1400" alt="">
+    <div class="auth-quote">
+      <div class="float dm"><span class="av">YB</span><span><small>New message</small>Here's the prompt you asked for ✨</span></div>
+      <p>Every comment on your reels gets a reply, even while you sleep.</p>
+    </div>
+  </aside>
+  <main class="auth-side">
+    <a class="logo" href="/" aria-label="AutoDM Pro home"><span class="logo-mark" aria-hidden="true"></span>AutoDM<span class="logo-pro">Pro</span></a>
+    <div class="auth-box">
+      <h1 id="title">Log in or sign up</h1>
+      <p>Use your Google account or mobile number. New here? We'll create your free account.</p>
+
+      <button class="btn gbtn" id="google" type="button">
+        <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+        Continue with Google
+      </button>
+
+      <div class="or">or use your mobile number</div>
+
+      <form id="phone-form" novalidate>
+        <label for="phone">Mobile number</label>
+        <div class="phone-row">
+          <input class="field cc" id="cc" value="+91" aria-label="Country code" inputmode="tel" maxlength="5">
+          <input class="field" id="phone" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="98765 43210" maxlength="14" required>
+        </div>
+        <button class="btn" id="send" type="submit">Send OTP</button>
+      </form>
+
+      <form id="code-form" class="hidden" novalidate>
+        <label for="code">Enter the 6-digit code sent to <span id="sent-to"></span></label>
+        <input class="field" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" required>
+        <button class="btn" type="submit">Verify and continue</button>
+        <button class="linkish" type="button" id="change">Change number</button>
+      </form>
+
+      <p class="msg" id="msg" role="status"></p>
+      <p class="small-note">By continuing you agree to our <a href="/terms">Terms</a> and <a href="/privacy">Privacy policy</a>. Next, you'll connect Instagram by logging in on Instagram's own page. We never see your Instagram password.</p>
+      <p class="small-note"><a href="/app?owner">Owner login</a></p>
+    </div>
+  </main>
+</div>
+<div id="recaptcha"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script>
+const $ = id => document.getElementById(id), msg = $('msg');
+const say = (t, cls) => { msg.textContent = t; msg.className = 'msg' + (cls ? ' ' + cls : ''); };
+let auth, confirmation, verifier;
+
+async function finish(user) {
+  say('Signing you in…');
+  const idToken = await user.getIdToken();
+  const r = await fetch('/api/auth/firebase', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "We couldn't sign you in. Please try again.");
+  location.href = j.isNew ? '/app#/settings' : '/app';
+}
+const friendly = e => ({
+  'auth/popup-closed-by-user': 'The Google window was closed. Try again when you are ready.',
+  'auth/invalid-phone-number': 'That mobile number looks wrong. Check it and try again.',
+  'auth/too-many-requests': 'Too many tries. Please wait a few minutes and try again.',
+  'auth/invalid-verification-code': "That code didn't match. Check the SMS and try again.",
+  'auth/code-expired': 'That code expired. Tap "Change number" and send a new one.',
+  'auth/network-request-failed': 'No internet connection. Check it and try again.',
+  'auth/operation-not-allowed': 'This login method is not switched on yet. Please use the other option.',
+  'auth/billing-not-enabled': 'Mobile login is not switched on yet. Please continue with Google.',
+}[e && e.code] || (e && e.message) || 'Something went wrong. Please try again.');
+
+(async () => {
+  const cfg = await fetch('/api/public-config').then(r => r.json()).catch(() => ({}));
+  if (!cfg.firebase) { say('Login is being set up. Please check back in a few minutes.', 'err'); $('google').disabled = true; $('send').disabled = true; return; }
+  firebase.initializeApp(cfg.firebase);
+  auth = firebase.auth();
+  auth.useDeviceLanguage();
+  try { const r = await auth.getRedirectResult(); if (r && r.user) await finish(r.user); } catch (e) { say(friendly(e), 'err'); }
+})();
+
+$('google').addEventListener('click', async () => {
+  if (!auth) return;
+  const provider = new firebase.auth.GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  try { const r = await auth.signInWithPopup(provider); await finish(r.user); }
+  catch (e) {
+    if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') return auth.signInWithRedirect(provider);
+    say(friendly(e), 'err');
+  }
+});
+
+$('phone-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!auth) return;
+  const digits = $('phone').value.replace(/\D/g, ''), cc = '+' + $('cc').value.replace(/\D/g, '');
+  if (digits.length < 7) { say('Enter your mobile number.', 'err'); $('phone').focus(); return; }
+  const number = cc + digits;
+  $('send').disabled = true; say('Sending code…');
+  try {
+    verifier = verifier || new firebase.auth.RecaptchaVerifier('recaptcha', { size: 'invisible' });
+    confirmation = await auth.signInWithPhoneNumber(number, verifier);
+    $('sent-to').textContent = number;
+    $('phone-form').classList.add('hidden'); $('code-form').classList.remove('hidden'); $('code').focus();
+    say('Code sent. It can take up to a minute to arrive.', 'ok');
+  } catch (err) {
+    say(friendly(err), 'err');
+    try { verifier && verifier.clear(); } catch (_) {} verifier = null;
+  }
+  $('send').disabled = false;
+});
+
+$('code-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const code = $('code').value.replace(/\D/g, '');
+  if (code.length !== 6) { say('Enter the 6-digit code.', 'err'); return; }
+  try { const r = await confirmation.confirm(code); await finish(r.user); }
+  catch (err) { say(friendly(err), 'err'); }
+});
+$('change').addEventListener('click', () => { $('code-form').classList.add('hidden'); $('phone-form').classList.remove('hidden'); say(''); $('phone').focus(); });
+</script>
+</body>
+</html>

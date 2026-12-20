@@ -5,8 +5,32 @@ const ig = require('./ig');
 const DAY = 24 * 3600e3;
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 const PHONE_RE = /(\+?\d[\d\s-]{7,15}\d)/;
-const ownId = () => String((store.settings().ig && store.settings().ig.userId) || process.env.IG_USER_ID || '');
-const baseUrl = () => (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || store.settings().baseUrl || '').replace(/\/$/, '');
+const ownId = () => String((store.settings().ig && store.settings().ig.userId) || (store.currentWs() === 'main' ? process.env.IG_USER_ID : '') || '');
+
+// ---- plans ----
+const PLANS = {
+  owner: { name: 'Owner', liveFlows: Infinity, dmsPerMonth: Infinity },
+  free: { name: 'Free', liveFlows: 3, dmsPerMonth: 300 },
+  pro: { name: 'Pro', liveFlows: Infinity, dmsPerMonth: 10000 },
+  business: { name: 'Business', liveFlows: Infinity, dmsPerMonth: 50000 },
+};
+const planOf = () => PLANS[store.settings().plan] || PLANS.free;
+function dmsThisMonth() {
+  const month = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7);
+  return store.daily.all().filter(d => String(d.id).startsWith(month)).reduce((n, d) => n + (d.sent || 0), 0);
+}
+// Which workspace owns this Instagram account (for incoming webhooks)
+function wsForIg(igId) {
+  igId = String(igId || '');
+  for (const ws of store.workspaces()) {
+    const s = store.ensureSettings(ws);
+    if (s.ig && String(s.ig.userId || '') === igId && s.ig.token) return ws;
+  }
+  const m = store.main(), mine = String((m.ig && m.ig.userId) || process.env.IG_USER_ID || '');
+  if (!igId || !mine || mine === igId) return 'main';
+  return null;
+}
+const baseUrl = () => (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || store.main().baseUrl || '').replace(/\/$/, '');
 const norm = s => String(s || '').toLowerCase().trim();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const STEP_GAP = () => (ig.DRY() ? 0 : 900); // natural pause between bubbles
@@ -94,7 +118,8 @@ function findFlow(type, text, mediaId) {
 // ---------------- building Instagram messages ----------------
 function tracked(flowId, nodeId, btnId, url, c) {
   const b = baseUrl();
-  return b ? `${b}/r/${flowId}/${nodeId}/${btnId}?c=${encodeURIComponent(c.id)}` : url;
+  const ws = store.currentWs();
+  return b ? `${b}/r/${flowId}/${nodeId}/${btnId}?c=${encodeURIComponent(c.id)}${ws === 'main' ? '' : '&w=' + encodeURIComponent(ws)}` : url;
 }
 function buildMessage(flow, node, c, { single } = {}) {
   const d = node.data || {};
@@ -123,6 +148,11 @@ function buildMessage(flow, node, c, { single } = {}) {
 
 // Sends one or more bubbles. In a comment context the very first bubble must be a private reply.
 async function deliver(c, msgs, ctx, meta) {
+  const plan = planOf();
+  if (dmsThisMonth() + msgs.length > plan.dmsPerMonth) {
+    const e = new Error(`Your ${plan.name} plan's ${plan.dmsPerMonth} DMs this month are used up. Upgrade your plan to keep sending.`);
+    e.code = 'PLAN_LIMIT'; throw e;
+  }
   for (const m of msgs) {
     let res;
     if (ctx.commentId && !ctx.privateReplyUsed) {
@@ -356,17 +386,20 @@ async function fireComment(flow, c, isNew, v, mediaId, { catchUp } = {}) {
 // Instagram's webhook can miss comments (server asleep, automation paused at the time, Meta hiccups).
 // Every few minutes we read the comments on each live post automation and send to anyone who
 // should have got it but didn't. Instagram only allows a private reply within 7 days of the comment.
-let catching = false, pausedUntil = 0;
+const catching = new Set(); let pausedUntil = 0;
 const RATE_CODES = [4, 17, 32, 613]; // Meta's "too many requests" error codes
 function pauseCatchUp() {
   if (pausedUntil > Date.now()) return;
   pausedUntil = Date.now() + 30 * 60e3;
   store.log('system', "Instagram's hourly limit reached. Missed comments will continue automatically in 30 min.");
 }
+// every workspace (timers) or just the current one (when a customer saves an automation)
+async function catchUpAll() { for (const ws of store.workspaces()) await store.runAs(ws, () => catchUp()).catch(() => {}); }
 async function catchUp({ flowId } = {}) {
-  if (catching) return { busy: true };
+  const ws = store.currentWs();
+  if (catching.has(ws)) return { busy: true };
   if (pausedUntil > Date.now()) return { paused: true, until: new Date(pausedUntil).toISOString() };
-  catching = true;
+  catching.add(ws);
   const res = { checked: 0, sent: 0, flows: 0 };
   try {
     if (!ig.DRY() && !(store.settings().ig || {}).token) return res;
@@ -404,12 +437,12 @@ async function catchUp({ flowId } = {}) {
       if (res.rateLimited) break;
     }
     if (res.sent) store.log('system', `Caught up on ${res.sent} missed comment${res.sent > 1 ? 's' : ''}`);
-  } finally { catching = false; }
+  } finally { catching.delete(ws); }
   return res;
 }
 if (!ig.DRY()) {
-  setTimeout(() => catchUp().catch(() => {}), 30e3).unref();
-  setInterval(() => catchUp().catch(() => {}), 10 * 60e3).unref();
+  setTimeout(() => catchUpAll().catch(() => {}), 30e3).unref();
+  setInterval(() => catchUpAll().catch(() => {}), 10 * 60e3).unref();
 }
 
 // ---------------- incoming: DMs, buttons, story replies ----------------
@@ -560,12 +593,15 @@ async function answerInput(flow, node, c, text) {
 async function handleWebhook(body) {
   if (!body || (body.object !== 'instagram' && body.object !== 'page')) return;
   for (const entry of body.entry || []) {
-    // Meta may also send events for other Instagram accounts linked to the same app: only handle ours
-    if (ownId() && entry.id && String(entry.id) !== ownId()) continue;
-    for (const ch of entry.changes || []) {
-      if (ch.field === 'comments' || ch.field === 'live_comments') await onComment(ch.value || {}).catch(e => store.log('error', 'Comment handler: ' + e.message));
-    }
-    for (const ev of entry.messaging || []) await onMessaging(ev).catch(e => store.log('error', 'Message handler: ' + e.message));
+    // Each customer's Instagram account belongs to one workspace; events for accounts nobody connected are ignored
+    const ws = wsForIg(entry.id);
+    if (!ws) continue;
+    await store.runAs(ws, async () => {
+      for (const ch of entry.changes || []) {
+        if (ch.field === 'comments' || ch.field === 'live_comments') await onComment(ch.value || {}).catch(e => store.log('error', 'Comment handler: ' + e.message));
+      }
+      for (const ev of entry.messaging || []) await onMessaging(ev).catch(e => store.log('error', 'Message handler: ' + e.message));
+    });
   }
 }
 
@@ -574,12 +610,14 @@ let ticking = false;
 async function tick() {
   if (ticking) return; ticking = true;
   try {
-    const due = store.jobs.all().filter(j => j.at <= Date.now());
-    for (const j of due) {
-      store.jobs.remove(j.id);
-      const flow = store.flows.get(j.flowId), c = store.contacts.get(j.contactId);
-      if (flow && c) await run(flow, j.nodeId, c, { commentId: j.commentId, privateReplyUsed: j.privateReplyUsed }, 1);
-    }
+    for (const ws of store.workspaces()) await store.runAs(ws, async () => {
+      const due = store.jobs.all().filter(j => j.at <= Date.now());
+      for (const j of due) {
+        store.jobs.remove(j.id);
+        const flow = store.flows.get(j.flowId), c = store.contacts.get(j.contactId);
+        if (flow && c) await run(flow, j.nodeId, c, { commentId: j.commentId, privateReplyUsed: j.privateReplyUsed }, 1);
+      }
+    });
   } finally { ticking = false; }
 }
 setInterval(() => tick().catch(() => {}), 5000).unref();
@@ -621,4 +659,4 @@ async function sendManual(c, text) {
   c.unread = 0; store.contacts.save(c);
 }
 
-module.exports = { catchUp, handleWebhook, startFlow, sendBroadcast, audience, sendManual, inWindow, keywordHit, tick, bumpNodeClick, fill };
+module.exports = { PLANS, planOf, dmsThisMonth, catchUp, catchUpAll, handleWebhook, startFlow, sendBroadcast, audience, sendManual, inWindow, keywordHit, tick, bumpNodeClick, fill };

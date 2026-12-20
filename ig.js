@@ -9,9 +9,9 @@ const igs = () => store.settings().ig || {};
 const MODE = () => igs().mode || process.env.IG_API_MODE || 'instagram';
 const HOST = m => (m || MODE()) === 'facebook' ? 'https://graph.facebook.com' : 'https://graph.instagram.com';
 const GRAPH = m => `${HOST(m)}/${V()}`;
-const SELF = () => MODE() === 'facebook' ? '/' + (igs().userId || process.env.IG_USER_ID) : '/me';
+const SELF = () => MODE() === 'facebook' ? '/' + (igs().userId || (store.currentWs() === 'main' ? process.env.IG_USER_ID : '')) : '/me';
 const DRY = () => String(process.env.DRY_RUN).toLowerCase() === 'true';
-const token = () => (store.settings().ig && store.settings().ig.token) || process.env.IG_ACCESS_TOKEN || '';
+const token = () => (store.settings().ig && store.settings().ig.token) || (store.currentWs() === 'main' ? process.env.IG_ACCESS_TOKEN : '') || '';
 const sent = []; // last dry-run payloads (used by tests)
 
 async function call(method, path, body, opts = {}) {

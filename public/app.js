@@ -70,7 +70,11 @@ const App = {
   async boot() {
     try {
       const s = await api('GET', '/api/auth/status');
-      if (!s.loggedIn) return App.auth(s.needsSetup);
+      if (!s.loggedIn) {
+        // customers log in with Google or mobile on /login; the owner's password login stays at /app?owner
+        if (s.needsSetup || /[?&]owner\b/.test(location.search)) return App.auth(s.needsSetup);
+        return location.replace('/login');
+      }
       App.start();
     } catch (e) { App.auth(); }
   },
@@ -93,6 +97,7 @@ const App = {
   async start() {
     $('#auth').classList.add('hidden'); $('#shell').classList.remove('hidden');
     try { App.state.settings = await api('GET', '/api/settings'); } catch (e) { }
+    try { App.state.me = await api('GET', '/api/me'); } catch (e) { App.state.me = null; }
     App.drawNav();
     window.onhashchange = () => App.route();
     App.route();
@@ -112,7 +117,7 @@ const App = {
   async pollUnread() {
     try { const r = await api('GET', '/api/contacts?filter=unread'); if (r.total !== App.state.unread) { App.state.unread = r.total; App.drawNav(); } } catch (e) { }
   },
-  async logout() { await api('POST', '/api/auth/logout'); location.hash = ''; App.auth(); },
+  async logout() { await api('POST', '/api/auth/logout'); location.href = '/login'; },
   route() {
     const [path, query] = location.hash.slice(2).split('?');
     const [page, id] = (path || 'dashboard').split('/');
@@ -364,12 +369,23 @@ Pages.settings = async (el, sub, params) => {
   el.innerHTML = '<div class="page"><div class="spin"></div></div>';
   const s = await api('GET', '/api/settings'); App.state.settings = s; App.drawNav();
   const flows = await api('GET', '/api/flows');
+  const me = await api('GET', '/api/me').catch(() => null); App.state.me = me;
+  const owner = !me || me.owner;
+  const bar = (used, max) => max ? `<div style="height:6px;border-radius:9px;background:var(--soft);overflow:hidden;margin-top:6px"><div style="height:100%;width:${Math.min(100, Math.round(used / max * 100))}%;background:${used >= max ? 'var(--err)' : 'var(--accent)'}"></div></div>` : '';
+  const planCard = me && !me.owner ? `<div class="card sect"><div class="hd"><h3>Your plan: ${esc(me.plan.name)}</h3><div class="small muted">${esc(me.user.email || me.user.phone || '')}</div></div><div class="bd">
+      <div class="row" style="gap:24px;align-items:flex-start;flex-wrap:wrap">
+        <div class="grow" style="min-width:200px"><div class="small muted">DMs this month</div><b>${me.usage.dmsThisMonth}${me.plan.dmsPerMonth ? ' / ' + me.plan.dmsPerMonth.toLocaleString('en-IN') : ''}</b>${bar(me.usage.dmsThisMonth, me.plan.dmsPerMonth)}</div>
+        <div class="grow" style="min-width:200px"><div class="small muted">Live automations</div><b>${me.usage.liveFlows}${me.plan.liveFlows ? ' / ' + me.plan.liveFlows : ''}</b>${bar(me.usage.liveFlows, me.plan.liveFlows)}</div>
+      </div>
+      ${me.plan.id === 'free' ? `<div class="banner" style="margin-top:14px">⚡ <div class="grow"><b>Pro is ₹99/month</b> for unlimited automations and 10,000 DMs. Online upgrades open soon.</div></div>` : ''}
+    </div></div>` : '';
   if (sub === 'activity') return Pages.activity(el);
   const c = s.connection;
   const copy = (v) => `<div class="copy"><code>${esc(v)}</code><button class="btn sm" onclick="navigator.clipboard.writeText('${esc(v)}');toast('Copied')">Copy</button></div>`;
   const msg = params && (params.get('ok') || params.get('err'));
   el.innerHTML = `<div class="page" style="max-width:820px"><div class="ph"><div><h1>Settings</h1></div><a class="btn" href="#/settings/activity">Activity log</a></div>
     ${msg ? `<div class="banner ${params.get('ok') ? 'ok' : 'err'}">${params.get('ok') ? '✅' : '⚠️'} ${esc(msg)}</div>` : ''}
+    ${planCard}
     <div class="card sect"><div class="hd"><h3>Instagram account</h3><div class="small muted">AutoDM Pro uses Instagram's official API, the same one ManyChat uses.</div></div><div class="bd">
       ${c.connected ? `<div class="row" style="margin-top:12px">${c.pic ? `<img class="av" src="${esc(c.pic)}" style="width:44px;height:44px">` : '<div class="av" style="width:44px;height:44px">IG</div>'}<div class="grow"><b>@${esc(c.username)}</b><div class="small muted">Connected${c.expiresAt ? ` · renews automatically (current access valid until ${new Date(c.expiresAt).toLocaleDateString()})` : ' · access never expires'}</div></div><button class="btn danger sm" id="disc">Disconnect</button></div><div id="acctsw"></div>`
         : `<div style="margin-top:12px">${c.oauthReady ? `<a class="btn grad" href="/auth/instagram" style="padding:11px 18px">📷 Connect Instagram</a><div class="small muted" style="margin-top:8px">You'll log in on Instagram's own page and come right back.</div>` : `<div class="banner warn" style="margin:0"><div class="small">To use the <b>Connect Instagram</b> button, add <code>IG_APP_ID</code> and <code>IG_APP_SECRET</code> in your Render environment (see the setup guide). Or paste an access token below.</div></div>`}</div>`}
@@ -395,9 +411,9 @@ Pages.settings = async (el, sub, params) => {
 
     <div class="card sect"><div class="hd"><h3>Integrations</h3><div class="small muted">Send every new lead to Google Sheets, Make, Zapier or Pabbly with a webhook URL.</div></div><div class="bd"><label class="f">Webhook URL</label><div class="row"><input class="inp" id="whu" value="${esc(s.webhookUrl)}" placeholder="https://hook.eu1.make.com/…"><button class="btn primary" id="whsv">Save</button></div></div></div>
 
-    <div class="card sect"><div class="hd"><h3>Website waitlist</h3><div class="small muted">People who joined from your website, and contact-form messages.</div></div><div class="bd" id="wlbox"><div class="small muted">Loading…</div></div></div>
+    ${owner ? `<div class="card sect"><div class="hd"><h3>Website waitlist</h3><div class="small muted">People who joined from your website, and contact-form messages.</div></div><div class="bd" id="wlbox"><div class="small muted">Loading…</div></div></div>` : ''}
 
-    ${s.passwordFromEnv ? '' : `<div class="card sect"><div class="hd"><h3>Password</h3></div><div class="bd"><div class="row" style="margin-top:12px"><input class="inp" type="password" id="npw" placeholder="New password"><button class="btn" id="npwb">Change</button></div></div></div>`}
+    ${s.passwordFromEnv || !owner ? '' : `<div class="card sect"><div class="hd"><h3>Password</h3></div><div class="bd"><div class="row" style="margin-top:12px"><input class="inp" type="password" id="npw" placeholder="New password"><button class="btn" id="npwb">Change</button></div></div></div>`}
   </div>`;
 
   api('GET', '/api/waitlist').then(list => {

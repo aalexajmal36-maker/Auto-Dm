@@ -4,6 +4,7 @@ const cookieParser = require('cookie-parser');
 const crypto = require('crypto');
 const path = require('path');
 const store = require('./store');
+const accounts = require('./accounts');
 const ig = require('./ig');
 const engine = require('./engine');
 
@@ -15,16 +16,16 @@ app.use(express.json({ limit: '3mb', verify: (req, _res, buf) => { req.rawBody =
 // Remember our public address (used for tracked links and the Instagram login redirect)
 app.use((req, _res, next) => {
   const host = req.get('host');
-  if (host && !/localhost|127\.0\.0\.1/.test(host) && store.settings()) {
+  if (host && !/localhost|127\.0\.0\.1/.test(host) && store.main()) {
     const url = `${req.protocol}://${host}`;
-    if (store.settings().baseUrl !== url) { const s = store.settings(); s.baseUrl = url; store.settingsCol.save(s); }
+    if (store.main().baseUrl !== url) { const s = store.main(); s.baseUrl = url; store.settingsCol.save(s); }
   }
   next();
 });
 const baseUrl = req => (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
 
 // ===================== Instagram webhook =====================
-const verifyToken = () => process.env.WEBHOOK_VERIFY_TOKEN || store.settings().verifyToken;
+const verifyToken = () => process.env.WEBHOOK_VERIFY_TOKEN || store.main().verifyToken;
 app.get('/webhook', (req, res) => {
   if (req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === verifyToken()) {
     store.log('system', 'Webhook verified by Meta ✅');
@@ -46,7 +47,7 @@ app.post('/webhook', (req, res) => {
 });
 
 // ===================== Tracked links =====================
-app.get('/r/:flowId/:nodeId/:btnId', (req, res) => {
+app.get('/r/:flowId/:nodeId/:btnId', (req, res, next) => store.runAs(String(req.query.w || 'main'), next), (req, res) => {
   const flow = store.flows.get(req.params.flowId);
   const node = flow && flow.nodes && flow.nodes[req.params.nodeId];
   const btn = node && (node.data.buttons || []).find(b => b.id === req.params.btnId);
@@ -64,20 +65,26 @@ app.get('/r/:flowId/:nodeId/:btnId', (req, res) => {
 });
 
 // ===================== Auth =====================
-const secret = () => store.settings().sessionSecret;
+const secret = () => store.main().sessionSecret;
 const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
 function passwordOk(pw) {
   if (process.env.ADMIN_PASSWORD) {
     const a = Buffer.from(String(pw)), b = Buffer.from(process.env.ADMIN_PASSWORD);
     return a.length === b.length && crypto.timingSafeEqual(a, b);
   }
-  const s = store.settings();
+  const s = store.main();
   return Boolean(s.passwordHash) && hashPw(String(pw), s.passwordSalt) === s.passwordHash;
 }
-const needsSetup = () => !process.env.ADMIN_PASSWORD && !store.settings().passwordHash;
-const sessionValue = () => crypto.createHmac('sha256', secret()).update('admin:' + (process.env.ADMIN_PASSWORD || store.settings().passwordHash || '')).digest('hex');
+const needsSetup = () => !process.env.ADMIN_PASSWORD && !store.main().passwordHash;
+const sessionValue = () => crypto.createHmac('sha256', secret()).update('admin:' + (process.env.ADMIN_PASSWORD || store.main().passwordHash || '')).digest('hex');
 app.use((req, _res, next) => cookieParser(secret())(req, _res, next));
-const loggedIn = req => req.signedCookies && req.signedCookies.fdm === sessionValue();
+// Who is this? The owner (password login) works in the 'main' workspace; customers (Google / mobile) in their own.
+app.use((req, _res, next) => {
+  if (req.signedCookies && req.signedCookies.fdm === sessionValue()) req.ws = 'main';
+  else { const u = accounts.userWs(req); if (u) { req.ws = u.ws; req.uid = u.uid; } }
+  store.runAs(req.ws || 'main', next);
+});
+const loggedIn = req => Boolean(req.ws);
 function setSession(req, res) {
   res.cookie('fdm', sessionValue(), { signed: true, httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 60 * 864e5 });
 }
@@ -88,7 +95,7 @@ app.post('/api/auth/setup', (req, res) => {
   if (!needsSetup()) return res.status(400).json({ error: 'Already set up' });
   const pw = String(req.body.password || '');
   if (pw.length < 6) return res.status(400).json({ error: 'Use at least 6 characters' });
-  const s = store.settings();
+  const s = store.main();
   s.passwordSalt = crypto.randomBytes(16).toString('hex');
   s.passwordHash = hashPw(pw, s.passwordSalt);
   store.settingsCol.save(s);
@@ -102,7 +109,8 @@ app.post('/api/auth/login', (req, res) => {
   if (!passwordOk(req.body.password || '')) { a.n++; attempts.set(ip, a); return res.status(401).json({ error: 'Wrong password' }); }
   attempts.delete(ip); setSession(req, res); res.json({ ok: true });
 });
-app.post('/api/auth/logout', (_req, res) => { res.clearCookie('fdm'); res.json({ ok: true }); });
+app.post('/api/auth/logout', (_req, res) => { res.clearCookie('fdm'); res.clearCookie('fdu'); res.json({ ok: true }); });
+accounts.mount(app, { secret });
 
 // ===================== Overview / analytics =====================
 app.get('/api/overview', auth, (_req, res) => {
@@ -155,10 +163,20 @@ app.get('/api/flows', auth, (_req, res) => res.json(store.flows.all().sort((a, b
 app.get('/api/flows/:id', auth, (req, res) => { const f = store.flows.get(req.params.id); f ? res.json(f) : res.sendStatus(404); });
 // When a post automation goes live, also send to people who already commented (within Instagram's 7-day limit)
 const catchUpSoon = f => { if (f && f.enabled && f.trigger && f.trigger.type === 'comment' && (f.trigger.mediaIds || []).length) setTimeout(() => engine.catchUp({ flowId: f.id }).catch(() => {}), 1500); return f; };
+app.post('/api/flows', auth, (req, res, next) => { const l = overLiveLimit(null, req.body && req.body.enabled === true); return l ? res.status(403).json({ error: l, upgrade: true }) : next(); });
 app.post('/api/flows', auth, (req, res) => res.json(catchUpSoon(store.flows.save({ id: store.newId(), createdAt: new Date().toISOString(), stats: {}, ...cleanFlow(req.body) }))));
+// Free plan: only a few automations can be live at once
+function overLiveLimit(flowId, enabling) {
+  if (!enabling) return null;
+  const plan = engine.planOf();
+  const live = store.flows.all().filter(f => f.enabled && f.id !== flowId).length;
+  return live >= plan.liveFlows ? `The ${plan.name} plan can have ${plan.liveFlows} live automations. Turn one off or upgrade to go live with more.` : null;
+}
 app.put('/api/flows/:id', auth, (req, res) => {
   const old = store.flows.get(req.params.id);
   if (!old) return res.sendStatus(404);
+  const limit = overLiveLimit(old.id, req.body && req.body.enabled === true && !old.enabled);
+  if (limit) return res.status(403).json({ error: limit, upgrade: true });
   res.json(catchUpSoon(store.flows.save(cleanFlow(req.body, old))));
 });
 app.post('/api/catchup', auth, async (req, res) => res.json(await engine.catchUp({ flowId: req.body && req.body.flowId })));
@@ -285,7 +303,8 @@ app.post('/api/settings/icebreakers', auth, async (req, res) => {
 async function connectWithToken(token, expiresAt, prefer, fallbackId) {
   // Works for both kinds of Meta app: Instagram login (graph.instagram.com) and Unified login (graph.facebook.com)
   let m = null, mode = prefer || 'instagram', firstErr = null;
-  if (mode === 'instagram') { try { m = await ig.me(token); } catch (e) { firstErr = e; mode = 'facebook'; } }
+  if (ig.DRY() && String(token).startsWith('testig:')) { const [, id, un] = String(token).split(':'); m = { user_id: id, username: un }; mode = 'instagram'; prefer = 'test'; }
+  if (mode === 'instagram' && !m) { try { m = await ig.me(token); } catch (e) { firstErr = e; mode = 'facebook'; } }
   if (mode === 'facebook') {
     try { m = await ig.discoverFacebook(token, fallbackId); }
     catch (e) {
@@ -298,11 +317,20 @@ async function connectWithToken(token, expiresAt, prefer, fallbackId) {
       throw prefer === 'facebook' ? e : (firstErr || e);
     }
   }
+  // One Instagram account can only belong to one AutoDM Pro account
+  const newId = String(m.user_id || m.id), here = store.currentWs();
+  for (const ws of store.workspaces()) {
+    if (ws === here) continue;
+    const o = store.ensureSettings(ws).ig || {};
+    if (o.token && String(o.userId) === newId) {
+      const er = new Error(`@${m.username} is already connected to another AutoDM Pro account. Disconnect it there first, or log in with that account.`); er.taken = true; throw er;
+    }
+  }
   const s = store.settings();
   s.ig = { token, mode, expiresAt: mode === 'facebook' ? (expiresAt || null) : (expiresAt || Date.now() + 55 * 864e5), userId: String(m.user_id || m.id), username: m.username, name: m.name, pic: m.profile_picture_url || '' };
   delete s.pendingIg;
   store.settingsCol.save(s);
-  try { mode === 'facebook' ? await ig.subscribeFacebook(token, s.ig.userId) : await ig.subscribe(token); }
+  if (prefer !== 'test') try { mode === 'facebook' ? await ig.subscribeFacebook(token, s.ig.userId) : await ig.subscribe(token); }
   catch (e) { store.log('error', 'Could not subscribe to webhooks: ' + e.message); }
   store.log('system', `Connected Instagram @${m.username} ✅`);
   return s.ig;
@@ -360,6 +388,9 @@ app.get('/auth/instagram/callback', async (req, res) => {
 
 // Keep the token fresh (Instagram tokens last 60 days; we renew them automatically)
 async function refreshIfNeeded() {
+  for (const ws of store.workspaces()) await store.runAs(ws, refreshOne).catch(() => {});
+}
+async function refreshOne() {
   const s = store.settings(), i = s.ig || {};
   if (!i.token || ig.DRY() || i.mode === 'facebook') return; // business tokens don't expire
   if (i.expiresAt && i.expiresAt - Date.now() > 20 * 864e5) return;
@@ -372,7 +403,7 @@ setInterval(() => refreshIfNeeded().catch(() => {}), 6 * 3600e3).unref();
 app.get('/health', (_req, res) => res.send('ok'));
 // Render's free plan sleeps after 15 min without visitors, which would pause the missed-comment catch-up
 // and make the first comment after a quiet spell wait ~1 min. Pinging our own public address keeps it awake.
-const selfUrl = () => (process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL || store.settings().baseUrl || '').replace(/\/$/, '');
+const selfUrl = () => (process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL || store.main().baseUrl || '').replace(/\/$/, '');
 if (String(process.env.DRY_RUN).toLowerCase() !== 'true') {
   setInterval(() => { const u = selfUrl(); if (u.startsWith('https://')) fetch(u + '/health').catch(() => {}); }, 10 * 60e3).unref();
 }
