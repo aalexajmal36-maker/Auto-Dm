@@ -287,6 +287,26 @@ const payloadOf = (line, kind = 'B') => { const m = line.match(new RegExp(`"(${k
   check('Free plan: 4th live automation is blocked with upgrade message', over.status === 403 && over.body.upgrade === true);
   check('customer: logout ends the session', (await as('A', 'POST', '/api/auth/logout')).status === 200);
 
+  // ---- Facebook Page: comment → Messenger private reply → button → link ----
+  check('connect a Facebook Page', (await req('POST', '/api/facebook/test-connect', { pageId: '555', name: 'Design Wale Bhaiya' })).status === 200);
+  check('settings show the Page', ((await req('GET', '/api/settings')).body.connection.facebook || {}).name === 'Design Wale Bhaiya');
+  const fbComment = (cid, text, from, name) => ({ object: 'page', entry: [{ id: '555', changes: [{ field: 'feed', value: { item: 'comment', verb: 'add', comment_id: cid, post_id: '555_111', message: text, from: { id: from, name } } }] }] });
+  await hook(fbComment('111_9', 'LINK please', '901', 'Asha Rao')); await sleep(200);
+  const fpr = sends().filter(l => l.includes('"comment_id":"111_9"'));
+  check('FB comment → one private reply from the Page', fpr.length === 1 && fpr[0].includes('graph.facebook.com') && fpr[0].includes('/555/messages'));
+  check('FB public reply under the comment', sends().some(l => l.includes('/111_9/comments')));
+  await hook(fbComment('111_10', 'LINK', '555', 'Page itself')); await sleep(100);
+  check("Page's own comments ignored", !sends().some(l => l.includes('"comment_id":"111_10"')));
+  const fbc = (await req('GET', '/api/contacts/fb_901')).body;
+  check('FB contact saved with name', fbc && (fbc.contact || fbc).name === 'Asha Rao');
+  const fpay = payloadOf(fpr[0]);
+  await hook({ object: 'page', entry: [{ id: '555', messaging: [{ sender: { id: '901' }, recipient: { id: '555' }, postback: { mid: 'fbm1', payload: fpay, title: 'Send me the link' } }] }] }); await sleep(200);
+  const fl2 = sends().filter(l => l.includes('/555/messages') && l.includes('"recipient":{"id":"901"}'));
+  check('FB button tap → next Messenger message with link', fl2.some(l => l.includes('web_url')));
+  await hook({ object: 'page', entry: [{ id: '999', changes: [{ field: 'feed', value: { item: 'comment', verb: 'add', comment_id: '7_7', post_id: '999_7', message: 'LINK', from: { id: '1' } } }] }] }); await sleep(100);
+  check('events for unconnected Pages ignored', !sends().some(l => l.includes('"comment_id":"7_7"')));
+  check('disconnect Facebook Page', (await req('POST', '/api/facebook/disconnect')).status === 200 && !(await req('GET', '/api/settings')).body.connection.facebook);
+
   // ---- website: landing for visitors, waitlist, legal pages ----
   const savedCookie = cookie; cookie = '';
   check('visitors see the landing page at /', String((await req('GET', '/')).body).includes("Every comment gets your DM"));

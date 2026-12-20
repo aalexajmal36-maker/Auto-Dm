@@ -36,33 +36,72 @@ async function call(method, path, body, opts = {}) {
   return json;
 }
 
+// ---- Facebook Page (Messenger) ----
+// Facebook contacts are stored as "fb_<PSID>"; Facebook posts and comments have ids like "<page>_<post>".
+// Every helper below checks the id and talks to the right API, so the engine treats both channels the same.
+const fbs = () => store.settings().fb || {};
+const isFb = id => String(id || '').startsWith('fb_');
+const isFbObj = id => /^\d+_\d+$/.test(String(id || ''));
+const raw = id => String(id).replace(/^fb_/, '');
+const PAGE = () => '/' + (fbs().pageId || '');
+const fbCall = (method, path, body, opts = {}) => call(method, path, body, { ...opts, mode: 'facebook', token: opts.token || fbs().token });
+
 // recipient: { id } for a normal DM, { comment_id } for a private reply to a comment
-const send = (recipient, message) => call('POST', SELF() + '/messages', { recipient, message });
-const sendAction = (id, action) => call('POST', SELF() + '/messages', { recipient: { id }, sender_action: action }).catch(() => {});
-const replyToComment = (commentId, text) => call('POST', `/${commentId}/replies`, { message: text });
+const send = (recipient, message) => {
+  if (isFb(recipient.id)) return fbCall('POST', PAGE() + '/messages', { recipient: { id: raw(recipient.id) }, messaging_type: 'RESPONSE', message });
+  if (isFbObj(recipient.comment_id)) return fbCall('POST', PAGE() + '/messages', { recipient: { comment_id: recipient.comment_id }, message });
+  return call('POST', SELF() + '/messages', { recipient, message });
+};
+const sendAction = (id, action) => (isFb(id)
+  ? fbCall('POST', PAGE() + '/messages', { recipient: { id: raw(id) }, sender_action: action })
+  : call('POST', SELF() + '/messages', { recipient: { id }, sender_action: action })).catch(() => {});
+const replyToComment = (commentId, text) => isFbObj(commentId)
+  ? fbCall('POST', `/${commentId}/comments`, { message: text })
+  : call('POST', `/${commentId}/replies`, { message: text });
 
 async function profile(igsid) {
   if (DRY()) return {};
+  if (isFb(igsid)) {
+    try { const p = await fbCall('GET', `/${raw(igsid)}?fields=first_name,last_name,profile_pic`); return { name: [p.first_name, p.last_name].filter(Boolean).join(' '), profile_pic: p.profile_pic }; }
+    catch (e) { return {}; }
+  }
   try { return await call('GET', `/${igsid}?fields=name,username,profile_pic,is_user_follow_business,follower_count`); }
   catch (e) { return {}; }
 }
 async function isFollower(igsid) {
-  if (DRY()) return null;
+  if (DRY() || isFb(igsid)) return null;
   const p = await profile(igsid);
   return typeof p.is_user_follow_business === 'boolean' ? p.is_user_follow_business : null;
 }
 async function mediaTime(id) {
   if (DRY()) return Date.now();
+  if (isFbObj(id)) { try { const m = await fbCall('GET', `/${id}?fields=created_time`); return m.created_time ? new Date(m.created_time).getTime() : 0; } catch (e) { return 0; } }
   try { const m = await call('GET', `/${id}?fields=timestamp`); return m.timestamp ? new Date(m.timestamp).getTime() : 0; } catch (e) { return 0; }
 }
 const listMedia = () => DRY() ? Promise.resolve({ data: [] })
   : call('GET', SELF() + '/media?fields=id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp&limit=40');
+// Facebook Page posts, shaped like Instagram media so the post picker can show both
+async function listPosts() {
+  if (DRY() || !fbs().token) return [];
+  const j = await fbCall('GET', PAGE() + '/posts?fields=id,message,full_picture,permalink_url,created_time&limit=25');
+  return (j.data || []).map(p => ({ id: p.id, caption: p.message || '', media_type: 'IMAGE', media_url: p.full_picture, thumbnail_url: p.full_picture, permalink: p.permalink_url, timestamp: p.created_time, platform: 'facebook' }));
+}
 
 // All comments on a post (newest pages first), for catching up on comments the webhook missed
 async function listComments(mediaId, maxPages = 10) {
   if (DRY()) { // tests only: DATA_DIR/fake-comments.json = { mediaId: [{ id, text, timestamp, from }] }
     try { return JSON.parse(require('fs').readFileSync(require('path').join(process.env.DATA_DIR || 'data', 'fake-comments.json'), 'utf8'))[mediaId] || []; }
     catch { return []; }
+  }
+  if (isFbObj(mediaId)) {
+    const out = [], page = fbs().pageId;
+    let url = `/${mediaId}/comments?fields=id,message,from,created_time&filter=stream&limit=100`;
+    for (let i = 0; url && i < maxPages; i++) {
+      const j = await fbCall('GET', url);
+      for (const cm of j.data || []) if (cm.from && String(cm.from.id) !== String(page)) out.push({ id: cm.id, text: cm.message || '', timestamp: cm.created_time, from: { id: 'fb_' + cm.from.id, name: cm.from.name } });
+      url = j.paging && j.paging.next;
+    }
+    return out.reverse(); // newest first, like Instagram
   }
   const out = [];
   let url = `/${mediaId}/comments?fields=id,text,timestamp,username,from&limit=50`;
@@ -155,6 +194,25 @@ async function exchangeCodeFacebook(code, redirectUri) {
   if (!j.access_token) throw new Error((j.error && j.error.message) || 'Could not get token');
   return { token: j.access_token, expiresAt: j.expires_in ? Date.now() + j.expires_in * 1000 : null };
 }
+// Facebook Login for the "Connect Facebook Page" button. FB_CONFIG_ID = a Facebook Login for Business configuration with Page permissions.
+const FB_SCOPES = 'pages_show_list,pages_messaging,pages_manage_metadata,pages_read_engagement,pages_read_user_content,pages_manage_engagement,business_management';
+function authUrlPage(redirectUri, state) {
+  const q = new URLSearchParams({ client_id: process.env.IG_APP_ID, redirect_uri: redirectUri, state, response_type: 'code' });
+  if (process.env.FB_CONFIG_ID) { q.set('config_id', process.env.FB_CONFIG_ID); q.set('override_default_response_type', 'true'); }
+  else q.set('scope', FB_SCOPES);
+  return `https://www.facebook.com/${V()}/dialog/oauth?` + q;
+}
+// code → long-lived user token → the Pages this person manages (each with a Page token that doesn't expire)
+async function pagesFromCode(code, redirectUri) {
+  const { token } = await exchangeCodeFacebook(code, redirectUri);
+  const q = new URLSearchParams({ grant_type: 'fb_exchange_token', client_id: process.env.IG_APP_ID, client_secret: process.env.IG_APP_SECRET, fb_exchange_token: token });
+  const l = await (await fetch(`https://graph.facebook.com/${V()}/oauth/access_token?` + q)).json();
+  const userToken = l.access_token || token;
+  const j = await call('GET', '/me/accounts?fields=id,name,access_token,picture{url}&limit=50', null, { token: userToken, real: true, mode: 'facebook' });
+  return (j.data || []).filter(p => p.access_token).map(p => ({ pageId: String(p.id), name: p.name, token: p.access_token, pic: p.picture && p.picture.data && p.picture.data.url }));
+}
+const subscribePage = (pageId, t) => call('POST', `/${pageId}/subscribed_apps?subscribed_fields=feed,messages,messaging_postbacks,message_echoes`, null, { token: t, real: true, mode: 'facebook' });
+
 async function refreshToken(t) {
   const q = new URLSearchParams({ grant_type: 'ig_refresh_token', access_token: t });
   const l = await (await fetch('https://graph.instagram.com/refresh_access_token?' + q)).json();
@@ -162,4 +220,4 @@ async function refreshToken(t) {
   return { token: l.access_token, expiresAt: Date.now() + (l.expires_in || 5184000) * 1000 };
 }
 
-module.exports = { listComments, mediaTime, MODE, discoverFacebook, subscribeFacebook, authUrlFacebook, exchangeCodeFacebook, call, send, sendAction, replyToComment, profile, isFollower, listMedia, me, subscribe, setIceBreakers, authUrl, exchangeCode, refreshToken, sent, DRY };
+module.exports = { isFb, isFbObj, listPosts, authUrlPage, pagesFromCode, subscribePage, listComments, mediaTime, MODE, discoverFacebook, subscribeFacebook, authUrlFacebook, exchangeCodeFacebook, call, send, sendAction, replyToComment, profile, isFollower, listMedia, me, subscribe, setIceBreakers, authUrl, exchangeCode, refreshToken, sent, DRY };

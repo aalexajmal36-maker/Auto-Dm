@@ -45,9 +45,13 @@ function getContact(id, extra = {}) {
     store.bumpDaily('contacts');
   }
   if (extra.username && !c.username) c.username = extra.username;
+  if (extra.name && !c.name) c.name = extra.name;
+  if (String(id).startsWith('fb_')) c.ch = 'fb';
   store.contacts.save(c);
   return { c, isNew };
 }
+// Where to send a DM. Facebook contacts who came from a comment get their Messenger id from the first private reply.
+const rcpt = c => ({ id: c.psid ? 'fb_' + c.psid : c.id });
 async function enrich(c) {
   const p = await ig.profile(c.id);
   if (p.username) c.username = p.username;
@@ -158,8 +162,9 @@ async function deliver(c, msgs, ctx, meta) {
     if (ctx.commentId && !ctx.privateReplyUsed) {
       res = await ig.send({ comment_id: ctx.commentId }, m);
       ctx.privateReplyUsed = true;
+      if (c.ch === 'fb' && res && res.recipient_id && res.recipient_id !== 'x' && !c.psid && 'fb_' + res.recipient_id !== c.id) { c.psid = String(res.recipient_id); store.contacts.save(c); }
     } else {
-      res = await ig.send({ id: c.id }, m);
+      res = await ig.send(rcpt(c), m);
     }
     const text = m.text || (m.attachment && m.attachment.payload && (m.attachment.payload.text || (m.attachment.payload.elements || [{}])[0].title)) || '';
     addMessage(c, { dir: 'out', text, kind: m.text ? 'text' : (m.attachment && m.attachment.type), mid: res && res.message_id, flowId: meta.flowId });
@@ -320,7 +325,7 @@ async function onComment(v) {
   if (!v.id || !fromId || fromId === ownId()) return;
   if (!store.once('c:' + v.id)) return;
   const mediaId = v.media && String(v.media.id);
-  const { c, isNew } = getContact(fromId, { username: v.from.username });
+  const { c, isNew } = getContact(fromId, { username: v.from.username, name: v.from.name });
   store.bumpDaily('comments');
   // "Next post" automations lock onto the first post published after they went live
   for (const f of store.flows.all()) {
@@ -402,7 +407,7 @@ async function catchUp({ flowId } = {}) {
   catching.add(ws);
   const res = { checked: 0, sent: 0, flows: 0 };
   try {
-    if (!ig.DRY() && !(store.settings().ig || {}).token) return res;
+    if (!ig.DRY() && !(store.settings().ig || {}).token && !(store.settings().fb || {}).token) return res;
     const weekAgo = Date.now() - 7 * DAY + 3600e3;
     for (const flow of store.flows.all()) {
       const t = flow.trigger || {};
@@ -424,7 +429,7 @@ async function catchUp({ flowId } = {}) {
           if (prev && (((prev.tries || {})[k] || 0) >= 3 || ((prev.fired || []).includes(k) && (!firstText(flow) || alreadyGot(flow, prev))))) continue;
           res.checked++;
           store.once('c:' + cm.id); // so a late webhook for this comment doesn't run it again
-          const { c, isNew } = getContact(fromId, { username: from.username || cm.username });
+          const { c, isNew } = getContact(fromId, { username: from.username || cm.username, name: from.name });
           try { if (await fireComment(flow, c, isNew, cm, mediaId, { catchUp: true })) res.sent++; }
           catch (e) {
             if (e.rateLimited) { res.rateLimited = true; break; }
@@ -485,13 +490,13 @@ async function onMessaging(ev) {
   if (msg && /^delete my data$/i.test(text.trim())) {
     store.contacts.remove(c.id);
     store.log('system', `Deleted all data for ${who(c)} at their request`);
-    await ig.send({ id: c.id }, { text: 'Done ✅ We deleted everything we had stored about you.' }).catch(() => {});
+    await ig.send(rcpt(c), { text: 'Done ✅ We deleted everything we had stored about you.' }).catch(() => {});
     return;
   }
   // Unsubscribe / resubscribe
   if (msg && /^(stop|unsubscribe)$/i.test(text.trim())) {
     c.unsubscribed = true; store.contacts.save(c);
-    await ig.send({ id: c.id }, { text: "You're unsubscribed from updates. Send START anytime to join again." }).catch(() => {});
+    await ig.send(rcpt(c), { text: "You're unsubscribed from updates. Send START anytime to join again." }).catch(() => {});
     return;
   }
   if (msg && /^start$/i.test(text.trim()) && c.unsubscribed) { c.unsubscribed = false; store.contacts.save(c); }
@@ -590,9 +595,43 @@ async function answerInput(flow, node, c, text) {
 }
 
 // ---------------- webhook entry ----------------
+// Which workspace connected this Facebook Page
+function wsForPage(pageId) {
+  pageId = String(pageId || '');
+  if (!pageId) return null;
+  for (const ws of store.workspaces()) {
+    const s = store.ensureSettings(ws);
+    if (s.fb && String(s.fb.pageId || '') === pageId && s.fb.token) return ws;
+  }
+  return null;
+}
+// Facebook Page events, reshaped into the Instagram format the rest of the engine uses
+async function onFacebookEntry(entry) {
+  const page = String(entry.id);
+  const uid = id => {
+    id = String(id || '');
+    if (id === page) return page;
+    const known = store.contacts.all().find(x => x.psid === id);
+    return known ? known.id : 'fb_' + id;
+  };
+  for (const ch of entry.changes || []) {
+    const v = ch.value || {};
+    if (ch.field !== 'feed' || v.item !== 'comment' || v.verb !== 'add' || !v.from || String(v.from.id) === page) continue;
+    await onComment({ id: v.comment_id, text: v.message || '', from: { id: 'fb_' + v.from.id, name: v.from.name }, media: { id: v.post_id } })
+      .catch(e => store.log('error', 'Facebook comment handler: ' + e.message));
+  }
+  for (const ev of entry.messaging || []) {
+    const e2 = { ...ev, sender: { id: uid(ev.sender && ev.sender.id) }, recipient: { id: uid(ev.recipient && ev.recipient.id) } };
+    if (e2.sender.id === page && !(ev.message && ev.message.is_echo)) continue;
+    await onMessaging(e2).catch(e => store.log('error', 'Messenger handler: ' + e.message));
+  }
+}
+
 async function handleWebhook(body) {
   if (!body || (body.object !== 'instagram' && body.object !== 'page')) return;
   for (const entry of body.entry || []) {
+    const fbWs = body.object === 'page' ? wsForPage(entry.id) : null;
+    if (fbWs) { await store.runAs(fbWs, () => onFacebookEntry(entry)); continue; }
     // Each customer's Instagram account belongs to one workspace; events for accounts nobody connected are ignored
     const ws = wsForIg(entry.id);
     if (!ws) continue;

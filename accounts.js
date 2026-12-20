@@ -87,7 +87,7 @@ function mount(app, { secret }) {
     if (!firebaseReady()) return res.json({ firebase: null });
     const host = req.get('host') || '';
     const own = process.env.FIREBASE_AUTH_DOMAIN || (/^(localhost|127\.)/.test(host) ? FIREBASE.authDomain : host);
-    res.json({ firebase: { ...FIREBASE, authDomain: own } });
+    res.json({ firebase: { ...FIREBASE, authDomain: own }, facebookLogin: process.env.FACEBOOK_LOGIN === '1' });
   });
 
   const tries = new Map();

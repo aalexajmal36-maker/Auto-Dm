@@ -22,7 +22,8 @@ function ago(iso) {
 }
 const initials = c => esc((c.name || c.username || '?').replace('@', '').slice(0, 1).toUpperCase());
 const avatar = (c, size = 36) => c.pic ? `<img class="av" src="${esc(c.pic)}" style="width:${size}px;height:${size}px" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'av',textContent:'${initials(c)}'}))">` : `<div class="av" style="width:${size}px;height:${size}px">${initials(c)}</div>`;
-const cname = c => c.username ? '@' + c.username : (c.name || 'Instagram user');
+const cname = c => c.username ? '@' + c.username : (c.name || (String(c.id).startsWith('fb_') ? 'Facebook user' : 'Instagram user'));
+const chtag = c => String(c.id).startsWith('fb_') ? ' <span class="fbtag">Facebook</span>' : '';
 const TRIG = {
   comment: { e: '💬', t: 'Comment on post or reel' }, dm: { e: '✉️', t: 'DM keyword' }, story_reply: { e: '📸', t: 'Story reply' },
   story_mention: { e: '📣', t: 'Story mention' }, welcome: { e: '👋', t: 'Welcome (first DM)' }, default: { e: '🤖', t: 'Default reply' }, none: { e: '🔗', t: 'No trigger (used by buttons, broadcasts)' },
@@ -248,7 +249,7 @@ Pages.chat = async (el, id, params) => {
   let q = '';
   const loadList = async () => {
     const r = await api('GET', `/api/contacts?filter=${filter === 'all' ? 'chats' : filter}&q=${encodeURIComponent(q)}`);
-    $('#citems').innerHTML = r.items.length ? r.items.map(c => `<div class="citem ${c.id === id ? 'on' : ''}" onclick="location.hash='#/chat/${c.id}?filter=${filter}'">${avatar(c, 40)}<div class="grow"><div class="nm">${esc(cname(c))}${c.needsHuman ? '<span class="chip warn">needs you</span>' : c.paused ? '<span class="chip">paused</span>' : ''}</div><div class="lt">${esc(c.lastText || '')}</div></div><div style="text-align:right"><div class="small muted">${ago(c.lastAt)}</div>${c.unread ? '<div class="un" style="margin:6px 0 0 auto"></div>' : ''}</div></div>`).join('')
+    $('#citems').innerHTML = r.items.length ? r.items.map(c => `<div class="citem ${c.id === id ? 'on' : ''}" onclick="location.hash='#/chat/${c.id}?filter=${filter}'">${avatar(c, 40)}<div class="grow"><div class="nm">${esc(cname(c))}${chtag(c)}${c.needsHuman ? '<span class="chip warn">needs you</span>' : c.paused ? '<span class="chip">paused</span>' : ''}</div><div class="lt">${esc(c.lastText || '')}</div></div><div style="text-align:right"><div class="small muted">${ago(c.lastAt)}</div>${c.unread ? '<div class="un" style="margin:6px 0 0 auto"></div>' : ''}</div></div>`).join('')
       : `<div class="empty">${filter === 'all' ? 'No conversations yet.<br>They show up here when people DM you or trigger an automation.' : 'All caught up 🎉'}</div>`;
   };
   $('#cq').oninput = e => { q = e.target.value; clearTimeout(el._qt); el._qt = setTimeout(loadList, 250); };
@@ -262,7 +263,7 @@ Pages.openChat = async (id, filter, reloadList) => {
   if (c.unread) { api('PATCH', '/api/contacts/' + id, { read: true }); App.state.unread = Math.max(0, App.state.unread - 1); App.drawNav(); }
   const flows = await api('GET', '/api/flows');
   const conv = $('#conv');
-  conv.innerHTML = `<div class="head"><a class="btn icon sm" href="#/chat?filter=${filter}" style="${innerWidth > 820 ? 'display:none' : ''}">←</a>${avatar(c, 34)}<div class="grow"><b>${esc(cname(c))}</b><div class="small muted">${c.inWindow ? '<span style="color:var(--ok)">●</span> Can reply (24h window open)' : '○ Window closed, waiting for them to message'}</div></div>
+  conv.innerHTML = `<div class="head"><a class="btn icon sm" href="#/chat?filter=${filter}" style="${innerWidth > 820 ? 'display:none' : ''}">←</a>${avatar(c, 34)}<div class="grow"><b>${esc(cname(c))}</b>${chtag(c)}<div class="small muted">${c.inWindow ? '<span style="color:var(--ok)">●</span> Can reply (24h window open)' : '○ Window closed, waiting for them to message'}</div></div>
     <button class="btn sm" id="pz">${c.paused ? '▶ Resume bot' : '⏸ Pause bot'}</button></div>
     <div class="msgs" id="msgs"></div>
     <div class="composer">${c.inWindow ? `<div class="row"><textarea class="inp grow" id="ct" rows="1" placeholder="Type a reply… (the bot stays paused while you chat)"></textarea><button class="btn primary" id="cs">Send</button></div>
@@ -321,7 +322,7 @@ Pages.contacts = async (el) => {
     const r = await api('GET', `/api/contacts?q=${encodeURIComponent(st.q)}&tag=${encodeURIComponent(st.tag)}&page=${st.page}&sort=new`);
     $('#ctot').textContent = `${r.total.toLocaleString()} ${r.total === 1 ? 'person' : 'people'}`;
     const flds = (settings.fields || []).slice(0, 2);
-    $('#ctable').innerHTML = r.items.length ? `<table class="t"><tr><th>Person</th><th>Tags</th>${flds.map(f => `<th>${esc(f)}</th>`).join('')}<th>Last active</th></tr>${r.items.map(c => `<tr class="click" data-id="${c.id}"><td><div class="row">${avatar(c, 32)}<div><b>${esc(cname(c))}</b>${c.name && c.username ? `<div class="small muted">${esc(c.name)}</div>` : ''}</div></div></td><td>${(c.tags || []).slice(0, 3).map(t => `<span class="chip brand">${esc(t)}</span>`).join(' ')}</td>${flds.map(f => `<td class="small">${esc((c.fields || {})[f] || '')}</td>`).join('')}<td class="small muted">${ago(c.lastAt) || '—'}</td></tr>`).join('')}</table>`
+    $('#ctable').innerHTML = r.items.length ? `<table class="t"><tr><th>Person</th><th>Tags</th>${flds.map(f => `<th>${esc(f)}</th>`).join('')}<th>Last active</th></tr>${r.items.map(c => `<tr class="click" data-id="${c.id}"><td><div class="row">${avatar(c, 32)}<div><b>${esc(cname(c))}</b>${chtag(c)}${c.name && c.username ? `<div class="small muted">${esc(c.name)}</div>` : ''}</div></div></td><td>${(c.tags || []).slice(0, 3).map(t => `<span class="chip brand">${esc(t)}</span>`).join(' ')}</td>${flds.map(f => `<td class="small">${esc((c.fields || {})[f] || '')}</td>`).join('')}<td class="small muted">${ago(c.lastAt) || '—'}</td></tr>`).join('')}</table>`
       : '<div class="empty"><div class="big">👥</div>No contacts yet. People appear here when they comment a keyword or DM you.</div>';
     $$('#ctable tr[data-id]').forEach(tr => tr.onclick = () => Pages.contactDrawer(tr.dataset.id, load));
     const pages = Math.ceil(r.total / 50);
@@ -424,6 +425,11 @@ Pages.settings = async (el, sub, params) => {
       <details style="margin-top:10px"><summary class="small" style="cursor:pointer;color:var(--brand)">More URLs Meta may ask for</summary><div class="small muted" style="margin-top:8px">OAuth redirect URI</div>${copy(s.redirectUrl)}<div class="small muted" style="margin-top:8px">Privacy policy URL</div>${copy(s.privacyUrl)}<div class="small muted" style="margin-top:8px">Data deletion URL</div>${copy(s.deletionUrl)}</details>
     </div></div>
 
+    <div class="card sect"><div class="hd"><h3>Facebook Page</h3><div class="small muted">Reply to comments on your Page's posts and to Messenger messages, with the same automations.</div></div><div class="bd">
+      ${c.facebook ? `<div class="row" style="margin-top:12px">${c.facebook.pic ? `<img class="av" src="${esc(c.facebook.pic)}" style="width:44px;height:44px">` : '<div class="av" style="width:44px;height:44px">FB</div>'}<div class="grow"><b>${esc(c.facebook.name)}</b><div class="small muted">Connected · Messenger and Page comments</div></div><button class="btn danger sm" id="fbdisc">Disconnect</button></div>
+        ${c.facebook.pages.length > 1 ? `<label class="f">Use this Page</label><div class="row"><select class="inp" id="fbsel">${c.facebook.pages.map(p => `<option value="${esc(p.pageId)}" ${p.pageId === c.facebook.pageId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select><button class="btn primary" id="fbgo">Switch</button></div>` : ''}`
+        : `<div style="margin-top:12px"><a class="btn primary" href="/auth/facebook" id="fbconnect" style="padding:11px 18px">Connect Facebook Page</a><div class="small muted" style="margin-top:8px">A Facebook window opens. Log in, tick your Page, and it closes by itself. Comment automations set to "any post" also work on your Page.</div></div>`}
+    </div></div>
     <div class="card sect"><div class="hd"><h3>Conversation starters</h3><div class="small muted">Up to 4 buttons people see when they open a DM with you for the first time. Each starts an automation.</div></div><div class="bd"><div id="ibs"></div><div class="row" style="margin-top:10px"><button class="btn sm" id="iba">+ Add</button><button class="btn primary sm" id="ibsv" style="margin-left:auto">Save to Instagram</button></div></div></div>
 
     <div class="card sect"><div class="hd"><h3>AI replies</h3><div class="small muted">Powers AI steps and the AI default reply. Gemini and Groq have free tiers.</div></div><div class="bd">
@@ -456,9 +462,9 @@ Pages.settings = async (el, sub, params) => {
     $('#acctsw').innerHTML = `<label class="f">Use this Instagram account</label><div class="row"><select class="inp" id="acsel">${r.accounts.map(a => `<option value="${a.id}" ${a.id === r.current ? 'selected' : ''}>@${esc(a.username)}</option>`).join('')}</select><button class="btn primary" id="acgo">Switch</button></div>`;
     $('#acgo').onclick = async () => { try { const x = await api('POST', '/api/settings/switch', { id: $('#acsel').value }); toast('Now using @' + x.username); Pages.settings(el); } catch (e) { toast(e.message); } };
   }).catch(() => { });
-  if ($('#igconnect')) $('#igconnect').onclick = e => {
+  const popConnect = (url, name) => e => {
     const w = 520, h = 720, x = Math.max(0, (screen.width - w) / 2), y = Math.max(0, (screen.height - h) / 2);
-    const pop = window.open('/auth/instagram', 'igconnect', `width=${w},height=${h},left=${x},top=${y}`);
+    const pop = window.open(url, name, `width=${w},height=${h},left=${x},top=${y}`);
     if (!pop) return; // pop-ups blocked: the link opens normally instead
     e.preventDefault();
     const onMsg = ev => {
@@ -469,6 +475,10 @@ Pages.settings = async (el, sub, params) => {
     };
     window.addEventListener('message', onMsg);
   };
+  if ($('#igconnect')) $('#igconnect').onclick = popConnect('/auth/instagram', 'igconnect');
+  if ($('#fbconnect')) $('#fbconnect').onclick = popConnect('/auth/facebook', 'fbconnect');
+  if ($('#fbdisc')) $('#fbdisc').onclick = async () => { if (await confirmBox('Facebook automations will stop until you reconnect.', 'Disconnect')) { await api('POST', '/api/facebook/disconnect'); Pages.settings(el); } };
+  if ($('#fbgo')) $('#fbgo').onclick = async () => { try { const x = await api('POST', '/api/facebook/page', { pageId: $('#fbsel').value }); toast('Now using ' + x.name); Pages.settings(el); } catch (e) { toast(e.message); } };
   if ($('#disc')) $('#disc').onclick = async () => { if (await confirmBox('Automations will stop until you reconnect.', 'Disconnect')) { await api('POST', '/api/settings/disconnect'); Pages.settings(el); } };
   if ($('#igidb')) $('#igidb').onclick = async () => { try { const r = await api('POST', '/api/settings/igid', { id: $('#igid').value }); toast('Connected @' + r.username + ' 🎉'); Pages.settings(el); } catch (e) { toast(e.message); } };
   $('#tokb').onclick = async () => { try { const r = await api('POST', '/api/settings/token', { token: $('#tok').value }); toast('Connected @' + r.username); Pages.settings(el); } catch (e) { toast(e.message); } };

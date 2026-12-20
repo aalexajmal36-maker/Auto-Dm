@@ -149,7 +149,7 @@ const Quick = {
     if (!media) { box.innerHTML = '<div class="spin" style="margin:10px 0"></div>'; return; }
     if (!media.length) { box.innerHTML = '<div class="hint">Connect Instagram in Settings to see your posts here.</div>'; return; }
     const list = Quick.st.showAll ? media : media.slice(0, 4);
-    box.innerHTML = `<div class="qgrid">${list.map(m => `<div class="qthumb ${q.mediaIds.includes(m.id) ? 'on' : ''}" data-m="${m.id}" title="${esc((m.caption || '').slice(0, 80))}" style="background-image:url('${esc(m.thumbnail_url || m.media_url || '')}')">${q.mediaIds.includes(m.id) ? '<span>✓</span>' : ''}</div>`).join('')}</div>${media.length > 4 ? `<a class="small" href="javascript:void 0" id="qall">${Quick.st.showAll ? 'Show less' : 'Show All'}</a>` : ''}`;
+    box.innerHTML = `<div class="qgrid">${list.map(m => `<div class="qthumb ${q.mediaIds.includes(m.id) ? 'on' : ''}" data-m="${m.id}" title="${esc((m.caption || '').slice(0, 80))}" style="background-image:url('${esc(m.thumbnail_url || m.media_url || '')}')">${q.mediaIds.includes(m.id) ? '<span>✓</span>' : ''}${m.platform === 'facebook' ? '<i class="fbmark">f</i>' : ''}</div>`).join('')}</div>${media.length > 4 ? `<a class="small" href="javascript:void 0" id="qall">${Quick.st.showAll ? 'Show less' : 'Show All'}</a>` : ''}`;
     $$('[data-m]', box).forEach(d => d.onclick = () => {
       const i = q.mediaIds.indexOf(d.dataset.m);
       i >= 0 ? q.mediaIds.splice(i, 1) : q.mediaIds.push(d.dataset.m);

@@ -263,7 +263,9 @@ app.post('/api/broadcasts', auth, (req, res) => {
 // ===================== Settings & Instagram connection =====================
 function connection() {
   const i = store.settings().ig || {};
-  return { storage: store.storageStatus(), connected: Boolean(i.token || process.env.IG_ACCESS_TOKEN), username: i.username || '', pic: i.pic || '', userId: i.userId || process.env.IG_USER_ID || '', expiresAt: i.expiresAt || null, oauthReady: Boolean(process.env.IG_APP_ID && process.env.IG_APP_SECRET), dryRun: ig.DRY() };
+  const f = store.settings().fb || {};
+  return { facebook: f.token ? { pageId: f.pageId, name: f.name, pic: f.pic || '', pages: (f.pages || []).map(p => ({ pageId: p.pageId, name: p.name })) } : null,
+    storage: store.storageStatus(), connected: Boolean(i.token || process.env.IG_ACCESS_TOKEN), username: i.username || '', pic: i.pic || '', userId: i.userId || process.env.IG_USER_ID || '', expiresAt: i.expiresAt || null, oauthReady: Boolean(process.env.IG_APP_ID && process.env.IG_APP_SECRET), dryRun: ig.DRY() };
 }
 app.get('/api/settings', auth, (req, res) => {
   const s = store.settings();
@@ -361,7 +363,53 @@ app.post('/api/settings/switch', auth, async (req, res) => {
 });
 app.post('/api/settings/disconnect', auth, (_req, res) => { const s = store.settings(); s.ig = {}; store.settingsCol.save(s); res.json({ ok: true }); });
 app.get('/api/media', auth, async (_req, res) => {
-  try { res.json(await ig.listMedia()); } catch (e) { res.status(400).json({ error: e.message, data: [] }); }
+  const i = store.settings().ig || {};
+  const [a, b] = await Promise.allSettled([i.token || store.currentWs() === 'main' ? ig.listMedia() : Promise.resolve({ data: [] }), ig.listPosts()]);
+  const data = [...((a.value && a.value.data) || []), ...(b.value || [])].sort((x, y) => String(y.timestamp || '').localeCompare(String(x.timestamp || '')));
+  if (a.status === 'rejected' && b.status === 'rejected') return res.status(400).json({ error: a.reason.message, data: [] });
+  res.json({ data });
+});
+
+// "Connect Facebook Page" → Facebook login → pick the Page → back here
+app.get('/auth/facebook', (req, res) => {
+  if (!loggedIn(req)) return res.redirect('/login');
+  if (!process.env.IG_APP_ID || !process.env.IG_APP_SECRET) return connectDone(res, false, 'Facebook connection is not set up yet.');
+  const state = crypto.randomBytes(12).toString('hex');
+  res.cookie('fdm_state', state, { signed: true, httpOnly: true, sameSite: 'lax', maxAge: 10 * 60e3 });
+  res.redirect(ig.authUrlPage(baseUrl(req) + '/auth/facebook/callback', state));
+});
+async function usePage(p, pages) {
+  const other = store.workspaces().find(ws => ws !== store.currentWs() && ((store.ensureSettings(ws).fb || {}).pageId === p.pageId) && store.ensureSettings(ws).fb.token);
+  if (other) throw new Error(`The Page "${p.name}" is already connected to another AutoDM Pro account.`);
+  if (!ig.DRY()) await ig.subscribePage(p.pageId, p.token);
+  const s = store.settings();
+  s.fb = { pageId: p.pageId, name: p.name, pic: p.pic || '', token: p.token, pages: pages || (s.fb && s.fb.pages) || [p], connectedAt: new Date().toISOString() };
+  store.settingsCol.save(s);
+  store.log('system', `Connected Facebook Page "${p.name}"`);
+  return s.fb;
+}
+app.get('/auth/facebook/callback', async (req, res) => {
+  if (!loggedIn(req)) return res.redirect('/login');
+  if (!req.query.code || req.query.state !== req.signedCookies.fdm_state)
+    return connectDone(res, false, req.query.error_description || 'Facebook login was cancelled');
+  try {
+    const pages = await ig.pagesFromCode(String(req.query.code).replace(/#_$/, ''), baseUrl(req) + '/auth/facebook/callback');
+    if (!pages.length) return connectDone(res, false, "No Facebook Page found. Make sure you're an admin of the Page and tick it when Facebook asks.");
+    const p = await usePage(pages[0], pages);
+    connectDone(res, true, `Connected Facebook Page "${p.name}"`);
+  } catch (e) { connectDone(res, false, e.message); }
+});
+app.post('/api/facebook/page', auth, async (req, res) => {
+  const f = store.settings().fb || {};
+  const p = (f.pages || []).find(x => x.pageId === String(req.body.pageId || ''));
+  if (!p) return res.status(400).json({ error: 'Page not found. Connect Facebook again.' });
+  try { const r = await usePage(p); res.json({ ok: true, name: r.name }); } catch (e) { res.status(400).json({ error: e.message }); }
+});
+app.post('/api/facebook/disconnect', auth, (_req, res) => { const s = store.settings(); s.fb = {}; store.settingsCol.save(s); res.json({ ok: true }); });
+// Tests (dry run only): connect a fake Page
+if (ig.DRY()) app.post('/api/facebook/test-connect', auth, async (req, res) => {
+  try { const p = { pageId: String(req.body.pageId), name: req.body.name || 'Test Page', token: 'fbtest' }; await usePage(p, [p]); res.json({ ok: true }); }
+  catch (e) { res.status(400).json({ error: e.message }); }
 });
 
 // "Connect Instagram" button → Instagram login → back here
