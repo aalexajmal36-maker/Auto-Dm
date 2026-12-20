@@ -373,17 +373,25 @@ app.get('/auth/instagram', (req, res) => {
   const cb = baseUrl(req) + '/auth/instagram/callback';
   res.redirect(process.env.IG_CONFIG_ID ? ig.authUrlFacebook(cb, state) : ig.authUrl(cb, state));
 });
+// When "Connect Instagram" opens in a pop-up, tell the dashboard and close; otherwise go back to Settings.
+function connectDone(res, ok, text) {
+  const payload = JSON.stringify({ type: 'ig-connect', ok, text }).replace(/</g, '\\u003c');
+  const back = '/app#/settings?' + (ok ? 'ok=' : 'err=') + encodeURIComponent(text);
+  res.send(`<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>Instagram</title><body style="font-family:system-ui;padding:40px 20px;text-align:center;color:#333"><p>${ok ? '✅ Connected. You can close this window.' : 'Returning to AutoDM Pro…'}</p><script>
+var d=${payload};try{if(window.opener&&window.opener.location.origin===location.origin){window.opener.postMessage(d,location.origin);window.close();}else{location.replace(${JSON.stringify(back)});}}catch(e){location.replace(${JSON.stringify(back)});}
+</script>`);
+}
 app.get('/auth/instagram/callback', async (req, res) => {
-  if (!loggedIn(req)) return res.redirect('/');
+  if (!loggedIn(req)) return res.redirect('/login');
   if (!req.query.code || req.query.state !== req.signedCookies.fdm_state)
-    return res.redirect('/#/settings?err=' + encodeURIComponent(req.query.error_description || 'Instagram login was cancelled'));
+    return connectDone(res, false, req.query.error_description || 'Instagram login was cancelled');
   try {
     const cb = baseUrl(req) + '/auth/instagram/callback', code = String(req.query.code).replace(/#_$/, '');
     const fb = Boolean(process.env.IG_CONFIG_ID);
     const t = fb ? await ig.exchangeCodeFacebook(code, cb) : await ig.exchangeCode(code, cb);
     const i = await connectWithToken(t.token, t.expiresAt, fb ? 'facebook' : 'instagram');
-    res.redirect('/#/settings?ok=' + encodeURIComponent('Connected @' + i.username));
-  } catch (e) { res.redirect('/#/settings?err=' + encodeURIComponent(e.message)); }
+    connectDone(res, true, 'Connected @' + i.username);
+  } catch (e) { connectDone(res, false, e.message); }
 });
 
 // Keep the token fresh (Instagram tokens last 60 days; we renew them automatically)

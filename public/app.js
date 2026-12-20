@@ -388,7 +388,7 @@ Pages.settings = async (el, sub, params) => {
     ${planCard}
     <div class="card sect"><div class="hd"><h3>Instagram account</h3><div class="small muted">AutoDM Pro uses Instagram's official API, the same one ManyChat uses.</div></div><div class="bd">
       ${c.connected ? `<div class="row" style="margin-top:12px">${c.pic ? `<img class="av" src="${esc(c.pic)}" style="width:44px;height:44px">` : '<div class="av" style="width:44px;height:44px">IG</div>'}<div class="grow"><b>@${esc(c.username)}</b><div class="small muted">Connected${c.expiresAt ? ` · renews automatically (current access valid until ${new Date(c.expiresAt).toLocaleDateString()})` : ' · access never expires'}</div></div><button class="btn danger sm" id="disc">Disconnect</button></div><div id="acctsw"></div>`
-        : `<div style="margin-top:12px">${c.oauthReady ? `<a class="btn grad" href="/auth/instagram" style="padding:11px 18px">📷 Connect Instagram</a><div class="small muted" style="margin-top:8px">You'll log in on Instagram's own page and come right back.</div>` : `<div class="banner warn" style="margin:0"><div class="small">To use the <b>Connect Instagram</b> button, add <code>IG_APP_ID</code> and <code>IG_APP_SECRET</code> in your Render environment (see the setup guide). Or paste an access token below.</div></div>`}</div>`}
+        : `<div style="margin-top:12px">${c.oauthReady ? `<a class="btn grad" href="/auth/instagram" id="igconnect" style="padding:11px 18px">📷 Connect Instagram</a><div class="small muted" style="margin-top:8px">A small Instagram window opens. Log in there and it closes by itself. We never see your Instagram password.</div>` : `<div class="banner warn" style="margin:0"><div class="small">To use the <b>Connect Instagram</b> button, add <code>IG_APP_ID</code> and <code>IG_APP_SECRET</code> in your Render environment (see the setup guide). Or paste an access token below.</div></div>`}</div>`}
       ${s.needsIgId ? `<div class="banner info" style="margin-top:14px;display:block"><b>One last step:</b> enter your Instagram account ID (a long number like 17841400000000000). You'll find it in Meta → your app → Instagram API → API setup → <i>Generate access tokens</i>, under your username.<div class="row" style="margin-top:10px"><input class="inp" id="igid" inputmode="numeric" placeholder="17841…"><button class="btn primary" id="igidb">Finish connecting</button></div></div>` : ''}
       <details style="margin-top:14px"><summary class="small" style="cursor:pointer;color:var(--brand)">Connect with an access token instead</summary>
         <label class="f">Instagram access token <small>(from Meta → Instagram → API setup → Generate token)</small></label><div class="row"><input class="inp" id="tok" placeholder="IGAA…"><button class="btn primary" id="tokb">Connect</button></div></details>
@@ -428,6 +428,19 @@ Pages.settings = async (el, sub, params) => {
     $('#acctsw').innerHTML = `<label class="f">Use this Instagram account</label><div class="row"><select class="inp" id="acsel">${r.accounts.map(a => `<option value="${a.id}" ${a.id === r.current ? 'selected' : ''}>@${esc(a.username)}</option>`).join('')}</select><button class="btn primary" id="acgo">Switch</button></div>`;
     $('#acgo').onclick = async () => { try { const x = await api('POST', '/api/settings/switch', { id: $('#acsel').value }); toast('Now using @' + x.username); Pages.settings(el); } catch (e) { toast(e.message); } };
   }).catch(() => { });
+  if ($('#igconnect')) $('#igconnect').onclick = e => {
+    const w = 520, h = 720, x = Math.max(0, (screen.width - w) / 2), y = Math.max(0, (screen.height - h) / 2);
+    const pop = window.open('/auth/instagram', 'igconnect', `width=${w},height=${h},left=${x},top=${y}`);
+    if (!pop) return; // pop-ups blocked: the link opens normally instead
+    e.preventDefault();
+    const onMsg = ev => {
+      if (ev.origin !== location.origin || !ev.data || ev.data.type !== 'ig-connect') return;
+      window.removeEventListener('message', onMsg);
+      toast((ev.data.ok ? '✅ ' : '⚠️ ') + ev.data.text);
+      Pages.settings(el);
+    };
+    window.addEventListener('message', onMsg);
+  };
   if ($('#disc')) $('#disc').onclick = async () => { if (await confirmBox('Automations will stop until you reconnect.', 'Disconnect')) { await api('POST', '/api/settings/disconnect'); Pages.settings(el); } };
   if ($('#igidb')) $('#igidb').onclick = async () => { try { const r = await api('POST', '/api/settings/igid', { id: $('#igid').value }); toast('Connected @' + r.username + ' 🎉'); Pages.settings(el); } catch (e) { toast(e.message); } };
   $('#tokb').onclick = async () => { try { const r = await api('POST', '/api/settings/token', { token: $('#tok').value }); toast('Connected @' + r.username); Pages.settings(el); } catch (e) { toast(e.message); } };

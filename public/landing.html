@@ -22,7 +22,7 @@
     <nav class="nav" aria-label="Main">
       <a class="logo" href="/" aria-label="AutoDM Pro home"><span class="logo-mark" aria-hidden="true"></span>AutoDM<span class="logo-pro">Pro</span></a>
       <div class="nav-links"><a href="#features">Features</a><a href="#examples">Examples</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></div>
-      <div class="nav-right"><a class="nav-login" href="/login">Log in</a><a class="btn btn-white btn-sm" href="#join">Join waitlist</a></div>
+      <div class="nav-right"><a class="nav-login" href="/login" data-login>Log in</a><a class="btn btn-white btn-sm" href="/login" data-login="Create your free account">Get started</a></div>
     </nav>
   </div>
   <div class="hero-body">
@@ -31,8 +31,8 @@
         <h1>Every comment gets your DM. Automatically.</h1>
         <p class="hero-sub">AutoDM Pro is the Instagram auto DM tool for creators and brands in India. Someone comments on your reel, and your prompt, link or freebie lands in their DMs in seconds.</p>
         <div class="hero-cta">
-          <a class="btn btn-pink" href="#join">Join the waitlist</a>
-          <span class="hero-note">Free plan included · No card needed</span>
+          <a class="btn btn-pink" href="/login" data-login="Create your free account">Get started free</a>
+          <a class="hero-note" href="#product" style="color:inherit">See how it works</a>
         </div>
       </div>
     </div>
@@ -137,7 +137,7 @@
       <p class="lead">No code and no tech skills. Most people are set up in five minutes.</p>
     </div>
     <div class="steps">
-      <div class="step"><div class="step-n">1</div><h3>Create your account</h3><p>Sign up with your email. The Free plan needs no card.</p></div>
+      <div class="step"><div class="step-n">1</div><h3>Create your account</h3><p>Continue with Google or your mobile number. The Free plan needs no card.</p></div>
       <div class="step"><div class="step-n">2</div><h3>Log in with Instagram</h3><p>Tap Connect and log in on Instagram's own page. Works with Creator and Business accounts.</p></div>
       <div class="step"><div class="step-n">3</div><h3>Go live</h3><p>Pick a post, choose the comment word, write the DM and switch it on.</p></div>
     </div>
@@ -154,24 +154,24 @@
         <p class="plan-for">To try it on your next reel</p>
         <div class="price">₹0</div>
         <ul><li>1 Instagram account</li><li>3 live automations</li><li>300 DMs a month</li><li>Replies under comments</li></ul>
-        <a class="btn btn-ghost" href="#join" data-plan="Free">Join the waitlist</a>
+        <a class="btn btn-ghost" href="/login" data-login="Create your free account">Start free</a>
       </div>
       <div class="plan pop">
         <div class="plan-top"><h3>Pro</h3><span class="tag">Most popular</span></div>
         <p class="plan-for">For creators posting every week</p>
         <div class="price">₹99 <small>/ month</small></div>
         <ul><li>1 Instagram account</li><li>Unlimited automations</li><li>10,000 DMs a month</li><li>Follow check and email collection</li><li>Live chat inbox</li></ul>
-        <a class="btn btn-pink" href="#join" data-plan="Pro">Join the waitlist</a>
+        <a class="btn btn-pink" href="/login" data-login="Create your account">Get Pro</a>
       </div>
       <div class="plan">
         <div class="plan-top"><h3>Business</h3></div>
         <p class="plan-for">For brands and agencies</p>
         <div class="price">₹499 <small>/ month</small></div>
         <ul><li>Up to 3 Instagram accounts</li><li>Unlimited automations</li><li>50,000 DMs a month</li><li>AI replies to DMs</li><li>Broadcasts and priority support</li></ul>
-        <a class="btn btn-ghost" href="#join" data-plan="Business">Join the waitlist</a>
+        <a class="btn btn-ghost" href="/login" data-login="Create your account">Get Business</a>
       </div>
     </div>
-    <p class="plans-note">Pay by UPI or card through Razorpay when early access opens. Cancel anytime.</p>
+    <p class="plans-note">Start on Free, no card needed. Upgrade anytime by UPI or card through Razorpay. Cancel anytime.</p>
   </section>
 
   <section id="faq">
@@ -182,25 +182,27 @@
       <details><summary>What happens if hundreds of people comment at once?</summary><p>AutoDM Pro works through every comment. If Instagram asks it to slow down, it pauses and carries on by itself, so nobody is skipped.</p></details>
       <details><summary>Can I DM people who commented last month?</summary><p>Instagram only allows a DM reply to a comment within 7 days of it being posted. Anything newer than that, AutoDM Pro can still reach.</p></details>
       <details><summary>Do I need to know how to code?</summary><p>No. You fill in a simple form: which post, which word, what the DM says. There's also a visual flow builder if you want more steps later.</p></details>
-      <details><summary>When can I start?</summary><p>AutoDM Pro is opening to creators in small batches. Join the waitlist and we'll email you as soon as your spot is ready.</p></details>
+      <details><summary>When can I start?</summary><p>Today. Create your free account with Google or your mobile number. We're opening Instagram connections in batches, so if yours isn't ready yet we'll email you the moment it is.</p></details>
     </div>
   </section>
 
   <div class="join" id="join">
     <div class="join-photo"><img src="https://images.pexels.com/photos/8837791/pexels-photo-8837791.jpeg?auto=compress&cs=tinysrgb&w=1400" alt="A business owner working on her laptop and phone" loading="lazy"></div>
     <div class="join-body">
-      <h2>Get early access</h2>
-      <p>Tell us where to reach you. We'll email you when your spot is ready, and you choose your plan then.</p>
-      <form id="join-form" novalidate>
-        <label>Email<input class="field" type="email" name="email" autocomplete="email" placeholder="you@gmail.com" required></label>
-        <label>Instagram handle<input class="field" type="text" name="instagram" placeholder="@yourhandle" autocomplete="off" maxlength="40"></label>
-        <label>Plan you're interested in
-          <select class="field" name="plan" id="plan-select"><option>Free</option><option selected>Pro</option><option>Business</option><option>Not sure yet</option></select>
-        </label>
-        <input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
-        <button class="btn btn-pink" type="submit">Join the waitlist</button>
-        <p class="form-note" role="status"></p>
-      </form>
+      <h2>Start free today</h2>
+      <p>Create your account in under a minute with Google or your mobile number. No card needed.</p>
+      <a class="btn btn-pink" href="/login" data-login="Create your free account" style="align-self:flex-start">Get started free</a>
+      <details class="join-later">
+        <summary>Not ready yet? Get updates by email</summary>
+        <form id="join-form" novalidate>
+          <label>Email<input class="field" type="email" name="email" autocomplete="email" placeholder="you@gmail.com" required></label>
+          <label>Instagram handle<input class="field" type="text" name="instagram" placeholder="@yourhandle" autocomplete="off" maxlength="40"></label>
+          <input type="hidden" name="plan" id="plan-select" value="Not sure yet">
+          <input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+          <button class="btn btn-white" type="submit">Keep me posted</button>
+          <p class="form-note" role="status"></p>
+        </form>
+      </details>
     </div>
   </div>
 </main>
@@ -209,7 +211,7 @@
   <div class="wrap">
     <div class="foot-grid">
       <div><a class="logo" href="/" aria-label="AutoDM Pro home"><span class="logo-mark" aria-hidden="true"></span>AutoDM<span class="logo-pro">Pro</span></a><p>Instagram auto DM for creators and small businesses in India.</p></div>
-      <div><h4>Product</h4><a href="#features">Features</a><a href="#examples">Examples</a><a href="#pricing">Pricing</a><a href="/login">Log in</a></div>
+      <div><h4>Product</h4><a href="#features">Features</a><a href="#examples">Examples</a><a href="#pricing">Pricing</a><a href="/login" data-login>Log in</a></div>
       <div><h4>Help</h4><a href="#faq">FAQ</a><a href="/contact">Contact</a><a href="/data-deletion">Data deletion</a></div>
       <div><h4>Legal</h4><a href="/privacy">Privacy policy</a><a href="/terms">Terms of service</a><a href="/refunds">Refund policy</a></div>
     </div>
@@ -247,7 +249,6 @@ tabs.forEach((b, i) => {
 showEx(0);
 
 // waitlist
-document.querySelectorAll('[data-plan]').forEach(a => a.addEventListener('click', () => { document.getElementById('plan-select').value = a.dataset.plan; }));
 const form = document.getElementById('join-form'), note = form.querySelector('.form-note');
 form.addEventListener('submit', async e => {
   e.preventDefault();
@@ -264,5 +265,6 @@ form.addEventListener('submit', async e => {
   btn.disabled = false;
 });
 </script>
+<script src="/auth.js" defer></script>
 </body>
 </html>

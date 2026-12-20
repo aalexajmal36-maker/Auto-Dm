@@ -19,18 +19,18 @@ function sitePage(title, body, { description = '' } = {}) {
 <header class="page-head"><div class="wrap"><nav class="nav" aria-label="Main">
 <a class="logo" href="/" aria-label="AutoDM Pro home"><span class="logo-mark" aria-hidden="true"></span>AutoDM<span class="logo-pro">Pro</span></a>
 <div class="nav-links"><a href="/#features">Features</a><a href="/#examples">Examples</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a></div>
-<div class="nav-right"><a class="nav-login" href="/login">Log in</a><a class="btn btn-sm" href="/#join">Join waitlist</a></div>
+<div class="nav-right"><a class="nav-login" href="/login" data-login>Log in</a><a class="btn btn-sm" href="/login" data-login="Create your free account">Get started</a></div>
 </nav></div></header>
 <main class="wrap"><article class="doc"><h1>${esc(title)}</h1>${body}</article></main>
 <footer><div class="wrap">
 <div class="foot-grid">
 <div><a class="logo" href="/" aria-label="AutoDM Pro home"><span class="logo-mark" aria-hidden="true"></span>AutoDM<span class="logo-pro">Pro</span></a><p>Instagram comment-to-DM automation for creators and small businesses.</p></div>
-<div><h4>Product</h4><a href="/#features">Features</a><a href="/#examples">Examples</a><a href="/#pricing">Pricing</a><a href="/login">Log in</a></div>
+<div><h4>Product</h4><a href="/#features">Features</a><a href="/#examples">Examples</a><a href="/#pricing">Pricing</a><a href="/login" data-login>Log in</a></div>
 <div><h4>Help</h4><a href="/#faq">FAQ</a><a href="/contact">Contact</a><a href="/data-deletion">Data deletion</a></div>
 <div><h4>Legal</h4><a href="/privacy">Privacy policy</a><a href="/terms">Terms of service</a><a href="/refunds">Refund policy</a></div>
 </div>
 <div class="foot-bottom"><span>© ${new Date().getFullYear()} AutoDM Pro</span><span>Made in India</span></div>
-</div></footer></body></html>`;
+</div></footer><script src="/auth.js" defer></script></body></html>`;
 }
 
 const updated = `<p class="updated">Last updated ${UPDATED}</p>`;
