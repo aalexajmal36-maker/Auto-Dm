@@ -255,7 +255,7 @@ const payloadOf = (line, kind = 'B') => { const m = line.match(new RegExp(`"(${k
   check('messages you send from the Instagram app appear in Live Chat', (await req('GET', '/api/contacts/u4')).body.messages.some(m => m.text === 'typed in IG app'));
   // ---- website: landing for visitors, waitlist, legal pages ----
   const savedCookie = cookie; cookie = '';
-  check('visitors see the landing page at /', String((await req('GET', '/')).body).includes('Comments in. DMs out.'));
+  check('visitors see the landing page at /', String((await req('GET', '/')).body).includes("Every comment gets your DM"));
   check('/app serves the dashboard', String((await req('GET', '/app')).body).includes('app.js'));
   const w1 = await req('POST', '/api/waitlist', { email: 'Neha@Studio.in', instagram: 'neha.studio', plan: 'Pro' });
   const w2 = await req('POST', '/api/waitlist', { email: 'neha@studio.in', plan: 'Free' });

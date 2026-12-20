@@ -14,215 +14,170 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23F0287A'/%3E%3Crect x='9' y='11' width='14' height='3' rx='1.5' fill='white'/%3E%3Crect x='9' y='17' width='14' height='3' rx='1.5' fill='white'/%3E%3C/svg%3E">
 </head>
 <body>
-<div class="topbar">Early access opens in small batches. <a href="#join">Join the waitlist</a></div>
-
 <header class="hero">
-  <div class="wrap">
+  <img class="hero-photo" src="https://images.pexels.com/photos/3924870/pexels-photo-3924870.jpeg?auto=compress&cs=tinysrgb&w=1920"
+       srcset="https://images.pexels.com/photos/3924870/pexels-photo-3924870.jpeg?auto=compress&cs=tinysrgb&w=900 900w, https://images.pexels.com/photos/3924870/pexels-photo-3924870.jpeg?auto=compress&cs=tinysrgb&w=1920 1920w, https://images.pexels.com/photos/3924870/pexels-photo-3924870.jpeg?auto=compress&cs=tinysrgb&w=2600 2600w"
+       sizes="100vw" alt="A creator checking Instagram messages on her phone" fetchpriority="high">
+  <div class="wrap on-dark">
     <nav class="nav" aria-label="Main">
       <a class="logo" href="/" aria-label="AutoDM Pro home"><span class="logo-mark" aria-hidden="true"></span>AutoDM<span class="logo-pro">Pro</span></a>
-      <div class="nav-links">
-        <a href="#features">Features</a><a href="#examples">Examples</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a>
-      </div>
-      <div class="nav-right">
-        <a class="nav-login" href="/app">Log in</a>
-        <a class="btn btn-white btn-sm" href="#join">Join waitlist</a>
-      </div>
+      <div class="nav-links"><a href="#features">Features</a><a href="#examples">Examples</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></div>
+      <div class="nav-right"><a class="nav-login" href="/app">Log in</a><a class="btn btn-white btn-sm" href="#join">Join waitlist</a></div>
     </nav>
-
-    <div class="hero-grid">
-      <div>
-        <h1>Comments in. DMs out.</h1>
-        <p class="hero-sub">Instagram auto DM, done right. AutoDM Pro sends a DM to everyone who comments on your posts and reels: your prompt, link or freebie, in seconds, even while you sleep.</p>
+  </div>
+  <div class="hero-body">
+    <div class="wrap">
+      <div class="hero-copy">
+        <h1>Every comment gets your DM. Automatically.</h1>
+        <p class="hero-sub">AutoDM Pro is the Instagram auto DM tool for creators and brands in India. Someone comments on your reel, and your prompt, link or freebie lands in their DMs in seconds.</p>
         <div class="hero-cta">
-          <a class="btn" href="#join">Join the waitlist</a>
-          <span class="note">Free plan included<br>No card needed</span>
+          <a class="btn btn-pink" href="#join">Join the waitlist</a>
+          <span class="hero-note">Free plan included · No card needed</span>
         </div>
-      </div>
-
-      <div class="phone-wrap">
-        <div class="bubble b1" aria-hidden="true">Prompt please 🙏</div>
-        <div class="bubble b2" aria-hidden="true">Got it, thanks! 🔥</div>
-        <div class="bubble b3" aria-hidden="true">Sent you a DM 📩</div>
-        <div class="phone" aria-label="Try it: comment on a sample reel">
-          <div class="phone-top"><span class="av">YB</span>yourbrand</div>
-          <div class="reel" aria-hidden="true"><b>Find 50 clients with one prompt</b><span>Comment PROMPT and I'll DM it to you 👇</span></div>
-          <div class="thread" id="thread" aria-live="polite">
-            <div class="cmt"><span class="av">RS</span><span><b>riya.designs</b>Prompt</span></div>
-            <div class="cmt reply"><span class="av brand">YB</span><span><b>yourbrand</b>Sent you a DM 📩</span></div>
-          </div>
-          <form class="try" id="try">
-            <label for="try-text" class="hp">Write a comment</label>
-            <input id="try-text" maxlength="60" placeholder="Add a comment… try “Prompt”" autocomplete="off">
-            <button type="submit">Post</button>
-          </form>
-          <div class="dm" id="dm" role="dialog" aria-label="DM from yourbrand" aria-hidden="true">
-            <div class="dm-head"><i></i>New message from yourbrand<button type="button" id="dm-close">Close</button></div>
-            <div class="dm-bubble">Hey! Here's the prompt you asked for ✨<br><br>Find 50 potential clients for your design services in [your city]…</div>
-          </div>
-        </div>
-        <p class="hint" id="hint">Comment on the reel to try it</p>
       </div>
     </div>
-
-    <div class="badges">
-      <div class="badge"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="8" fill="none" stroke="#C6F36B" stroke-width="2"/><path d="M8 13l3.5 3.5L18 10" fill="none" stroke="#C6F36B" stroke-width="2.2"/></svg>Instagram's official API<br>No password sharing</div>
-      <div class="badge"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11.5" fill="none" stroke="#F0287A" stroke-width="2"/><path d="M13 7v6l4 3" fill="none" stroke="#F0287A" stroke-width="2.2"/></svg>Replies in seconds<br>24 hours a day</div>
-      <div class="badge"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="2" y="5" width="22" height="16" rx="4" fill="none" stroke="#fff" stroke-width="2"/><path d="M2 10h22" stroke="#fff" stroke-width="2"/></svg>Pay in ₹ with<br>UPI or card</div>
-      <div class="badge"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M13 2l3 7 7 .5-5.5 4.5 2 7L13 17l-6.5 4 2-7L3 9.5 10 9z" fill="none" stroke="#7B5CFF" stroke-width="2" stroke-linejoin="round"/></svg>Made in India<br>for creators</div>
+    <div class="float f1" aria-hidden="true"><span class="av">RS</span><span><small>riya.designs commented</small>Prompt please 🙏</span></div>
+    <div class="float f2" aria-hidden="true"><span class="av pink">YB</span><span><small>yourbrand replied</small>Sent you a DM 📩</span></div>
+    <div class="float dm f3" aria-hidden="true"><span class="av">YB</span><span><small>New message</small>Here's the prompt you asked for ✨</span></div>
+  </div>
+  <div class="hero-trust">
+    <div class="wrap trust">
+      <span><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10.5l4 4 8-9" fill="none" stroke="#fff" stroke-width="2"/></svg>Instagram's official API</span>
+      <span><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10.5l4 4 8-9" fill="none" stroke="#fff" stroke-width="2"/></svg>Replies in seconds, 24/7</span>
+      <span><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10.5l4 4 8-9" fill="none" stroke="#fff" stroke-width="2"/></svg>Pay in ₹ by UPI or card</span>
+      <span><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10.5l4 4 8-9" fill="none" stroke="#fff" stroke-width="2"/></svg>Made in India</span>
     </div>
   </div>
 </header>
 
-<div class="marquee" aria-hidden="true">
-  <div class="marquee-track">
-    <span>Send prompts</span><span>Share links</span><span>Grow followers</span><span>Collect emails</span><span>Reply to every comment</span><span>Never miss a lead</span>
-    <span>Send prompts</span><span>Share links</span><span>Grow followers</span><span>Collect emails</span><span>Reply to every comment</span><span>Never miss a lead</span>
+<section class="product" id="product">
+  <div class="wrap">
+    <div class="sec-head center">
+      <h2>One calm dashboard for all your DMs</h2>
+      <p class="lead">See every comment, every DM sent and every reply in one place. Set up an automation in minutes and watch it work.</p>
+    </div>
+    <div class="shot">
+      <div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>autodmpro.com/app</span></div>
+      <img src="/img/dashboard.webp" width="1600" height="975" alt="The AutoDM Pro dashboard showing contacts, DMs sent and recent activity" loading="lazy">
+    </div>
   </div>
-</div>
+</section>
 
 <main class="wrap">
   <section id="features">
-    <div class="sec-head">
-      <div class="sec-icon" aria-hidden="true">⚡</div>
-      <h2>Your best posts, working around the clock</h2>
-      <p>Everything you'd do by hand in your DMs, done automatically and instantly.</p>
-    </div>
-    <div class="features">
-      <div class="feat dark">
-        <h3>Turn every comment into a conversation</h3>
-        <p>Someone comments your word, AutoDM Pro DMs them what you promised and replies under their comment so others join in.</p>
-        <div class="feat-art" aria-hidden="true">
-          <div class="chip">Prompt 🙏</div>
-          <div class="chip me">Here's your prompt ✨ Enjoy!</div>
-          <div class="chip">Sent you a DM 📩</div>
+    <div class="rows">
+      <div class="row">
+        <div class="media">
+          <img class="photo" src="https://images.pexels.com/photos/4307663/pexels-photo-4307663.jpeg?auto=compress&cs=tinysrgb&w=1400" alt="A creator smiling at a message on his phone" loading="lazy">
+          <div class="float fb" aria-hidden="true"><span class="av">KV</span><span><small>kabir_visuals commented</small>Guide 🙌</span></div>
+          <div class="float dm fa" aria-hidden="true"><span class="av">YB</span><span><small>Sent in 1 second</small>Here's your free guide 🎁</span></div>
+        </div>
+        <div>
+          <span class="eyebrow">Comment to DM</span>
+          <h2>Turn every comment into a conversation</h2>
+          <p class="lead">Ask people to comment a word. AutoDM Pro sends each of them exactly what you promised, and replies under their comment so more people join in.</p>
+          <ul class="ticks"><li>Works on one post, every post, or your next reel</li><li>Send text, a link button, or both</li><li>Never misses a comment, even overnight</li></ul>
         </div>
       </div>
-      <div class="feat pink">
-        <h3>Never miss a single comment</h3>
-        <p>Busy launch? AutoDM Pro goes back through recent comments and DMs anyone it missed, so no one is left waiting.</p>
-        <div class="feat-art" aria-hidden="true">
-          <div class="stat-row">
-            <div class="stat"><b>10 min</b>Checks for missed comments</div>
-            <div class="stat"><b>7 days</b>How far back it can reply</div>
+
+      <div class="row flip">
+        <div class="media">
+          <img class="photo" src="https://images.pexels.com/photos/20444698/pexels-photo-20444698.jpeg?auto=compress&cs=tinysrgb&w=1400" alt="A smiling woman holding her phone at a table" loading="lazy">
+          <div class="float fb" aria-hidden="true"><span class="av pink">YB</span><span><small>yourbrand</small>Follow me to unlock the link 👀</span></div>
+          <div class="float fa" aria-hidden="true"><span class="av">NS</span><span><small>neha.studio</small>neha@studio.in</span></div>
+        </div>
+        <div>
+          <span class="eyebrow">Grow</span>
+          <h2>Grow followers and your email list</h2>
+          <p class="lead">Ask people to follow you before they get the link, or ask for their email first. Every reel becomes a way to grow an audience you own.</p>
+          <ul class="ticks"><li>Follow check before the link</li><li>Collect emails and phone numbers in the DM</li><li>Download your list as a spreadsheet</li></ul>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="media">
+          <div class="shot">
+            <div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>Live chat</span></div>
+            <img src="/img/chat.webp" width="1600" height="975" alt="AutoDM Pro live chat with a conversation about logo design" loading="lazy">
           </div>
         </div>
-      </div>
-      <div class="feat lime">
-        <h3>Grow followers and your email list</h3>
-        <p>Ask people to follow you before they get the link, or ask for their email and download your list anytime.</p>
-        <div class="feat-art" aria-hidden="true">
-          <div class="chip">Follow me to unlock the link 👀</div>
-          <div class="chip-btn">I'm following ✅</div>
-          <div class="chip me">aman@gmail.com</div>
+        <div>
+          <span class="eyebrow">Inbox</span>
+          <h2>Reply to real leads yourself</h2>
+          <p class="lead">When someone writes back, the conversation lands in your AutoDM Pro inbox. Jump in with a personal reply and the bot steps aside.</p>
+          <ul class="ticks"><li>All conversations in one place</li><li>See who needs you first</li><li>Send any automation to anyone in one click</li></ul>
         </div>
-      </div>
-      <div class="feat">
-        <h3>Reply to everyone from one inbox</h3>
-        <p>When people write back, answer them yourself from AutoDM Pro's live chat, with the whole conversation in front of you.</p>
-        <div class="feat-art" aria-hidden="true">
-          <div class="chip">Do you do logo design too?</div>
-          <div class="chip me">Yes! Sending my portfolio now 🙌</div>
-        </div>
-      </div>
-    </div>
-    <div class="center-cta"><a class="btn btn-black" href="#join">Join the waitlist</a></div>
-  </section>
-
-  <section id="before-after">
-    <div class="sec-head">
-      <div class="sec-icon" aria-hidden="true">📥</div>
-      <h2>Your DMs, before and after AutoDM Pro</h2>
-      <p>More conversations. Less copy-paste.</p>
-    </div>
-    <div class="ba">
-      <div class="ba-card before">
-        <span class="mono">Before AutoDM Pro</span>
-        <h2>Hours of copy-paste</h2>
-        <ul><li>Sending the same link 300 times</li><li>People waiting hours for what you promised</li><li>Missing comments that came in overnight</li><li>Leads lost in a messy inbox</li></ul>
-      </div>
-      <div class="ba-card after">
-        <span class="mono" style="color:var(--lime)">After AutoDM Pro</span>
-        <h2>Every comment answered</h2>
-        <ul><li>Each person gets your DM in seconds</li><li>Replies go out while you sleep</li><li>Missed comments are caught and answered</li><li>Emails and followers grow with every post</li></ul>
-        <a class="btn" href="#join">Join the waitlist</a>
       </div>
     </div>
   </section>
 
   <section id="examples">
     <div class="sec-head">
-      <div class="sec-icon" aria-hidden="true">🧩</div>
       <h2>Ready-made automations for every post</h2>
-      <p>Pick one, change the words, go live. No flowcharts needed.</p>
+      <p class="lead">Pick one, change the words, go live. No flowcharts needed.</p>
     </div>
     <div class="examples">
-      <div>
-        <div class="ex-list" role="tablist" aria-label="Example automations">
-          <button class="ex" role="tab" aria-selected="true" data-ex="0">Send a prompt or freebie<span class="mono">See it</span></button>
-          <button class="ex" role="tab" aria-selected="false" data-ex="1">Share a link from your reel<span class="mono">See it</span></button>
-          <button class="ex" role="tab" aria-selected="false" data-ex="2">Ask people to follow first<span class="mono">See it</span></button>
-          <button class="ex" role="tab" aria-selected="false" data-ex="3">Collect emails from comments<span class="mono">See it</span></button>
-          <button class="ex" role="tab" aria-selected="false" data-ex="4">Answer price questions<span class="mono">See it</span></button>
-        </div>
-        <p class="ex-desc" id="ex-desc"></p>
+      <div class="ex-list" role="tablist" aria-label="Example automations">
+        <button class="ex" role="tab" aria-selected="true" data-ex="0"><b>Send a prompt or freebie</b><span>People comment a word and get your prompt, guide or freebie straight to their DMs.</span></button>
+        <button class="ex" role="tab" aria-selected="false" data-ex="1"><b>Share a link from your reel</b><span>Send the product, video or website link you mention, as a button they can tap.</span></button>
+        <button class="ex" role="tab" aria-selected="false" data-ex="2"><b>Ask people to follow first</b><span>Check they follow you before sending the link. Followers grow with every post.</span></button>
+        <button class="ex" role="tab" aria-selected="false" data-ex="3"><b>Collect emails from comments</b><span>Ask for an email before sending the freebie, then download your list anytime.</span></button>
+        <button class="ex" role="tab" aria-selected="false" data-ex="4"><b>Answer price questions</b><span>When people comment "price", reply with your price list and a way to order.</span></button>
       </div>
-      <div class="mini-phone" id="ex-phone" role="tabpanel" aria-live="polite"></div>
+      <div class="ex-stage" role="tabpanel" aria-live="polite">
+        <img id="ex-img" src="https://images.pexels.com/photos/41779463/pexels-photo-41779463.jpeg?auto=compress&cs=tinysrgb&w=1400" alt="" loading="lazy">
+        <div class="ex-chat" id="ex-chat"></div>
+      </div>
     </div>
   </section>
 
   <section id="how">
-    <div class="sec-head">
-      <div class="sec-icon" aria-hidden="true">🚀</div>
-      <h2>Live in 3 simple steps</h2>
-      <p>No code, no tech skills. Most people are set up in five minutes.</p>
+    <div class="sec-head center">
+      <h2>Live in three steps</h2>
+      <p class="lead">No code and no tech skills. Most people are set up in five minutes.</p>
     </div>
     <div class="steps">
-      <div class="step"><span class="mono">Step 1</span><h3>Join the waitlist</h3><p>We'll email you when your spot is ready. The Free plan needs no card.</p></div>
-      <div class="step"><span class="mono">Step 2</span><h3>Connect your Instagram</h3><p>Log in with Instagram in one click. Works with Creator and Business accounts.</p></div>
-      <div class="step"><span class="mono">Step 3</span><h3>Go live in minutes</h3><p>Pick a post, choose the comment word, write the DM and turn it on.</p></div>
+      <div class="step"><div class="step-n">1</div><h3>Create your account</h3><p>Sign up with your email. The Free plan needs no card.</p></div>
+      <div class="step"><div class="step-n">2</div><h3>Log in with Instagram</h3><p>Tap Connect and log in on Instagram's own page. Works with Creator and Business accounts.</p></div>
+      <div class="step"><div class="step-n">3</div><h3>Go live</h3><p>Pick a post, choose the comment word, write the DM and switch it on.</p></div>
     </div>
   </section>
 
   <section id="pricing">
-    <div class="sec-head">
-      <div class="sec-icon" aria-hidden="true">💸</div>
-      <h2>Plans that grow with you</h2>
-      <p>Start free. Upgrade when your comments outgrow it.</p>
+    <div class="sec-head center">
+      <h2>Simple plans in rupees</h2>
+      <p class="lead">Start free. Upgrade when your comments outgrow it.</p>
     </div>
     <div class="plans">
       <div class="plan">
-        <h3>Free</h3>
+        <div class="plan-top"><h3>Free</h3></div>
         <p class="plan-for">To try it on your next reel</p>
         <div class="price">₹0</div>
         <ul><li>1 Instagram account</li><li>3 live automations</li><li>300 DMs a month</li><li>Replies under comments</li></ul>
-        <a class="btn btn-line" href="#join" data-plan="Free">Join the waitlist</a>
+        <a class="btn btn-ghost" href="#join" data-plan="Free">Join the waitlist</a>
       </div>
       <div class="plan pop">
-        <span class="tag mono">Most popular</span>
-        <h3>Pro</h3>
+        <div class="plan-top"><h3>Pro</h3><span class="tag">Most popular</span></div>
         <p class="plan-for">For creators posting every week</p>
         <div class="price">₹99 <small>/ month</small></div>
         <ul><li>1 Instagram account</li><li>Unlimited automations</li><li>10,000 DMs a month</li><li>Follow check and email collection</li><li>Live chat inbox</li></ul>
-        <a class="btn" href="#join" data-plan="Pro">Join the waitlist</a>
+        <a class="btn btn-pink" href="#join" data-plan="Pro">Join the waitlist</a>
       </div>
       <div class="plan">
-        <h3>Business</h3>
+        <div class="plan-top"><h3>Business</h3></div>
         <p class="plan-for">For brands and agencies</p>
         <div class="price">₹499 <small>/ month</small></div>
         <ul><li>Up to 3 Instagram accounts</li><li>Unlimited automations</li><li>50,000 DMs a month</li><li>AI replies to DMs</li><li>Broadcasts and priority support</li></ul>
-        <a class="btn btn-line" href="#join" data-plan="Business">Join the waitlist</a>
+        <a class="btn btn-ghost" href="#join" data-plan="Business">Join the waitlist</a>
       </div>
     </div>
     <p class="plans-note">Pay by UPI or card through Razorpay when early access opens. Cancel anytime.</p>
   </section>
 
   <section id="faq">
-    <div class="sec-head">
-      <div class="sec-icon" aria-hidden="true">💬</div>
-      <h2>Frequently asked questions</h2>
-    </div>
+    <div class="sec-head center"><h2>Questions, answered</h2></div>
     <div class="faq">
-      <details><summary>Will AutoDM Pro get my Instagram account blocked?</summary><p>AutoDM Pro works through Instagram's official API for professional accounts. It never logs in as you or scrapes anything, and it follows Instagram's messaging rules, like one automatic DM per comment until the person replies.</p></details>
+      <details><summary>Will AutoDM Pro get my Instagram account blocked?</summary><p>AutoDM Pro works through Instagram's official API for professional accounts. You log in on Instagram's own page, so we never see or store your password, and it follows Instagram's messaging rules, like one automatic DM per comment until the person replies.</p></details>
       <details><summary>Do I need a business account?</summary><p>You need an Instagram professional account: Creator or Business. Switching is free and takes a minute in Instagram's settings.</p></details>
       <details><summary>What happens if hundreds of people comment at once?</summary><p>AutoDM Pro works through every comment. If Instagram asks it to slow down, it pauses and carries on by itself, so nobody is skipped.</p></details>
       <details><summary>Can I DM people who commented last month?</summary><p>Instagram only allows a DM reply to a comment within 7 days of it being posted. Anything newer than that, AutoDM Pro can still reach.</p></details>
@@ -232,85 +187,55 @@
   </section>
 
   <div class="join" id="join">
-    <div>
+    <div class="join-photo"><img src="https://images.pexels.com/photos/8837791/pexels-photo-8837791.jpeg?auto=compress&cs=tinysrgb&w=1400" alt="A business owner working on her laptop and phone" loading="lazy"></div>
+    <div class="join-body">
       <h2>Get early access</h2>
       <p>Tell us where to reach you. We'll email you when your spot is ready, and you choose your plan then.</p>
+      <form id="join-form" novalidate>
+        <label>Email<input class="field" type="email" name="email" autocomplete="email" placeholder="you@gmail.com" required></label>
+        <label>Instagram handle<input class="field" type="text" name="instagram" placeholder="@yourhandle" autocomplete="off" maxlength="40"></label>
+        <label>Plan you're interested in
+          <select class="field" name="plan" id="plan-select"><option>Free</option><option selected>Pro</option><option>Business</option><option>Not sure yet</option></select>
+        </label>
+        <input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <button class="btn btn-pink" type="submit">Join the waitlist</button>
+        <p class="form-note" role="status"></p>
+      </form>
     </div>
-    <form id="join-form" novalidate>
-      <label>Email<input class="field" type="email" name="email" autocomplete="email" required></label>
-      <label>Instagram handle<input class="field" type="text" name="instagram" placeholder="@yourhandle" autocomplete="off" maxlength="40"></label>
-      <label>Plan you're interested in
-        <select class="field" name="plan" id="plan-select"><option>Free</option><option selected>Pro</option><option>Business</option><option>Not sure yet</option></select>
-      </label>
-      <input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
-      <button class="btn btn-black" type="submit">Join the waitlist</button>
-      <p class="form-note" role="status"></p>
-    </form>
   </div>
 </main>
 
 <footer>
   <div class="wrap">
     <div class="foot-grid">
-      <div>
-        <a class="logo" href="/" aria-label="AutoDM Pro home"><span class="logo-mark" aria-hidden="true"></span>AutoDM<span class="logo-pro">Pro</span></a>
-        <p>Instagram comment-to-DM automation for creators and small businesses.</p>
-        <a class="btn btn-sm" href="#join" style="display:inline-flex;margin-top:8px">Join the waitlist</a>
-      </div>
+      <div><a class="logo" href="/" aria-label="AutoDM Pro home"><span class="logo-mark" aria-hidden="true"></span>AutoDM<span class="logo-pro">Pro</span></a><p>Instagram auto DM for creators and small businesses in India.</p></div>
       <div><h4>Product</h4><a href="#features">Features</a><a href="#examples">Examples</a><a href="#pricing">Pricing</a><a href="/app">Log in</a></div>
       <div><h4>Help</h4><a href="#faq">FAQ</a><a href="/contact">Contact</a><a href="/data-deletion">Data deletion</a></div>
       <div><h4>Legal</h4><a href="/privacy">Privacy policy</a><a href="/terms">Terms of service</a><a href="/refunds">Refund policy</a></div>
     </div>
-    <div class="foot-bottom"><span>© <span id="yr">2026</span> AutoDM Pro</span><span>Made in India</span></div>
-    <div class="foot-word" aria-hidden="true">AutoDM Pro</div>
+    <div class="foot-bottom"><span>© <span id="yr">2026</span> AutoDM Pro · Made in India</span><span>Photos from <a href="https://www.pexels.com" rel="noopener">Pexels</a></span></div>
   </div>
 </footer>
 
 <script>
 document.getElementById('yr').textContent = new Date().getFullYear();
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const px = (id, w) => `https://images.pexels.com/photos/${id}/pexels-photo-${id}.jpeg?auto=compress&cs=tinysrgb&w=${w}`;
 
-// ---- hero demo: comment → public reply → DM ----
-const thread = document.getElementById('thread'), hint = document.getElementById('hint'), dm = document.getElementById('dm');
-const addCmt = (html, cls) => {
-  const el = document.createElement('div'); el.className = 'cmt enter' + (cls ? ' ' + cls : ''); el.innerHTML = html;
-  thread.appendChild(el); while (thread.children.length > 4) thread.removeChild(thread.firstChild);
-};
-const hideDm = () => { dm.classList.remove('show'); dm.setAttribute('aria-hidden', 'true'); };
-let t1, t2;
-document.getElementById('try').addEventListener('submit', e => {
-  e.preventDefault();
-  const input = document.getElementById('try-text'), text = input.value.trim();
-  if (!text) { input.focus(); return; }
-  input.value = ''; clearTimeout(t1); clearTimeout(t2); hideDm();
-  addCmt(`<span class="av you">You</span><span><b>you</b>${esc(text)}</span>`);
-  if (!/(^|[^a-z])prompt([^a-z]|$)/i.test(text)) { hint.textContent = 'No DM: this reel answers comments with the word "prompt". Try it.'; return; }
-  hint.textContent = 'AutoDM Pro replied in under a second';
-  t1 = setTimeout(() => {
-    addCmt('<span class="av brand">YB</span><span><b>yourbrand</b>Sent you a DM 📩</span>', 'reply');
-    t2 = setTimeout(() => { dm.classList.add('show'); dm.setAttribute('aria-hidden', 'false'); }, 650);
-  }, 650);
-});
-document.getElementById('dm-close').addEventListener('click', () => { hideDm(); document.getElementById('try-text').focus(); });
-
-// ---- examples ----
+// examples: photo + chat for each automation
 const EX = [
-  { d: 'Ask people to comment a word, and send each of them your prompt, guide or freebie straight to their DMs.',
-    m: [['note', 'Comment on your reel: "Prompt"'], ['', 'Hey! Here\'s the prompt you asked for ✨'], ['', 'Find 50 potential clients in [your city] who need…'], ['me', 'This is gold, thank you!! 🙌']] },
-  { d: 'Share the product, video or website link you mention in your reel, as a button they can tap.',
-    m: [['note', 'Comment on your reel: "Link"'], ['', 'Here\'s the link you asked for 👇'], ['btnish', 'Open the link'], ['me', 'Ordered! 🛍️']] },
-  { d: 'Check that someone follows you before they get the link. Followers grow with every post.',
-    m: [['note', 'Comment on your reel: "Guide"'], ['', 'Almost there! Follow me first and tap below 👀'], ['btnish', "I'm following ✅"], ['', 'Thanks for following! Here\'s your guide 🎁']] },
-  { d: 'Ask for an email before sending the freebie, then download your list as a spreadsheet anytime.',
-    m: [['note', 'Comment on your reel: "Free"'], ['', 'Before I send it, what\'s your best email? 📩'], ['me', 'neha@studio.in'], ['', 'Perfect, it\'s on its way to your inbox ✨']] },
-  { d: 'When people comment "price" or "how much", reply with your price list and a way to order.',
-    m: [['note', 'Comment on your post: "Price?"'], ['', 'Hi! Logo design starts at ₹4,999 🎨'], ['btnish', 'See packages'], ['me', 'Booking a call now!']] },
+  { img: 41779463, alt: 'A smiling creator holding her phone', m: [['note', 'Comment: "Prompt"'], ['', "Hey! Here's the prompt you asked for ✨"], ['', 'Find 50 potential clients in [your city] who need…'], ['me', 'This is gold, thank you!! 🙌']] },
+  { img: 3924870, alt: 'A creator reading a DM on her phone', m: [['note', 'Comment: "Link"'], ['', "Here's the link you asked for 👇"], ['btnish', 'Open the link'], ['me', 'Ordered! 🛍️']] },
+  { img: 4307663, alt: 'A creator smiling at his phone', m: [['note', 'Comment: "Guide"'], ['', 'Almost there! Follow me first and tap below 👀'], ['btnish', "I'm following ✅"], ['', 'Thanks for following! Here\'s your guide 🎁']] },
+  { img: 20444698, alt: 'A woman smiling with her phone', m: [['note', 'Comment: "Free"'], ['', "Before I send it, what's your best email? 📩"], ['me', 'neha@studio.in'], ['', "Perfect, it's on its way to your inbox ✨"]] },
+  { img: 8837791, alt: 'A business owner on her phone at her desk', m: [['note', 'Comment: "Price?"'], ['', 'Hi! Logo design starts at ₹4,999 🎨'], ['btnish', 'See packages'], ['me', 'Booking a call now!']] },
 ];
-const tabs = [...document.querySelectorAll('.ex')], phone = document.getElementById('ex-phone'), desc = document.getElementById('ex-desc');
+EX.forEach(e => { const i = new Image(); i.src = px(e.img, 1400); });
+const tabs = [...document.querySelectorAll('.ex')], img = document.getElementById('ex-img'), chat = document.getElementById('ex-chat');
 function showEx(i) {
   tabs.forEach((b, j) => { b.setAttribute('aria-selected', String(i === j)); b.tabIndex = i === j ? 0 : -1; });
-  desc.textContent = EX[i].d;
-  phone.innerHTML = '<div class="who"><i></i>yourbrand</div>' + EX[i].m.map(([c, t]) => `<div class="msg enter ${c}">${esc(t)}</div>`).join('');
+  img.src = px(EX[i].img, 1400); img.alt = EX[i].alt;
+  chat.innerHTML = EX[i].m.map(([c, t]) => `<div class="bub ${c}">${esc(t)}</div>`).join('');
 }
 tabs.forEach((b, i) => {
   b.addEventListener('click', () => showEx(i));
@@ -321,7 +246,7 @@ tabs.forEach((b, i) => {
 });
 showEx(0);
 
-// ---- waitlist ----
+// waitlist
 document.querySelectorAll('[data-plan]').forEach(a => a.addEventListener('click', () => { document.getElementById('plan-select').value = a.dataset.plan; }));
 const form = document.getElementById('join-form'), note = form.querySelector('.form-note');
 form.addEventListener('submit', async e => {

@@ -19,7 +19,7 @@ function sitePage(title, body, { description = '' } = {}) {
 <header class="page-head"><div class="wrap"><nav class="nav" aria-label="Main">
 <a class="logo" href="/" aria-label="AutoDM Pro home"><span class="logo-mark" aria-hidden="true"></span>AutoDM<span class="logo-pro">Pro</span></a>
 <div class="nav-links"><a href="/#features">Features</a><a href="/#examples">Examples</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a></div>
-<div class="nav-right"><a class="nav-login" href="/app">Log in</a><a class="btn btn-white btn-sm" href="/#join">Join waitlist</a></div>
+<div class="nav-right"><a class="nav-login" href="/app">Log in</a><a class="btn btn-sm" href="/#join">Join waitlist</a></div>
 </nav></div></header>
 <main class="wrap"><article class="doc"><h1>${esc(title)}</h1>${body}</article></main>
 <footer><div class="wrap">
