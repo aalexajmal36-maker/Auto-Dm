@@ -86,7 +86,7 @@
       say('Welcome! Opening your dashboard…', 'ok');
       location.href = j.isNew ? '/app#/settings' : '/app';
     }
-    boot().then(a => a.getRedirectResult()).then(r => r && r.user && finish(r.user)).catch(e => say(friendly(e), 'err'));
+    boot().then(a => a.getRedirectResult()).then(r => { try { sessionStorage.removeItem('adm-redirect'); } catch (_) {} return r && r.user && finish(r.user); }).catch(e => say(friendly(e), 'err'));
     q('google').addEventListener('click', async () => {
       try {
         const a = await boot();
@@ -94,7 +94,7 @@
         provider.setCustomParameters({ prompt: 'select_account' });
         try { const r = await a.signInWithPopup(provider); await finish(r.user); }
         catch (e) {
-          if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') return a.signInWithRedirect(provider);
+          if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') { try { sessionStorage.setItem('adm-redirect', '1'); } catch (_) {} return a.signInWithRedirect(provider); }
           throw e;
         }
       } catch (e) { say(friendly(e), 'err'); }
@@ -153,5 +153,6 @@
     e.preventDefault(); open(t.getAttribute('data-login') || undefined);
   });
   // /?login opens it straight away (handy for links from Instagram bio)
-  if (/[?&]login\b/.test(location.search)) addEventListener('DOMContentLoaded', () => open());
+  let back = false; try { back = sessionStorage.getItem('adm-redirect') === '1'; } catch (_) {}
+  if ((/[?&]login\b/.test(location.search) || back) && !document.getElementById('auth-mount')) addEventListener('DOMContentLoaded', () => open());
 })();

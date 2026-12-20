@@ -8,7 +8,7 @@ const store = require('./store');
 // Defaults are the AutoDM Pro Firebase web app; env vars override them.
 const FIREBASE = {
   apiKey: process.env.FIREBASE_API_KEY || 'AIzaSyDCqkQ2nVKNS35uxqjrEqH2kYCn1CjDMUs',
-  authDomain: process.env.FIREBASE_AUTH_DOMAIN || 'autodmprp.firebaseapp.com',
+  authDomain: 'autodmprp.firebaseapp.com',
   projectId: process.env.FIREBASE_PROJECT_ID || 'autodmprp',
   appId: process.env.FIREBASE_APP_ID || '1:565518733872:web:b467034bf36b31ceeb93f5',
 };
@@ -63,7 +63,32 @@ function mount(app, { secret }) {
   const setUserSession = (req, res, uid) =>
     res.cookie('fdu', uid, { signed: true, httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 60 * 864e5 });
 
-  app.get('/api/public-config', (_req, res) => res.json({ firebase: firebaseReady() ? FIREBASE : null }));
+  // Firebase's sign-in helper pages are served from our own address, so phones that block
+  // cross-site storage (Chrome, Safari) can finish the Google login.
+  const FB_HOST = `https://${FIREBASE.projectId}.firebaseapp.com`;
+  app.use(['/__/auth', '/__/firebase'], async (req, res) => {
+    if (!firebaseReady()) return res.status(404).end();
+    try {
+      const r = await fetch(FB_HOST + req.originalUrl, {
+        method: req.method,
+        headers: { 'user-agent': req.get('user-agent') || '', accept: req.get('accept') || '*/*' },
+        body: ['GET', 'HEAD'].includes(req.method) ? undefined : (req.rawBody || undefined),
+        redirect: 'manual',
+      });
+      res.status(r.status);
+      for (const h of ['content-type', 'cache-control', 'location', 'content-security-policy']) {
+        const v = r.headers.get(h); if (v) res.set(h, v);
+      }
+      res.send(Buffer.from(await r.arrayBuffer()));
+    } catch (e) { res.status(502).send('Login helper is unavailable. Please try again.'); }
+  });
+
+  app.get('/api/public-config', (req, res) => {
+    if (!firebaseReady()) return res.json({ firebase: null });
+    const host = req.get('host') || '';
+    const own = process.env.FIREBASE_AUTH_DOMAIN || (/^(localhost|127\.)/.test(host) ? FIREBASE.authDomain : host);
+    res.json({ firebase: { ...FIREBASE, authDomain: own } });
+  });
 
   const tries = new Map();
   app.post('/api/auth/firebase', async (req, res) => {
