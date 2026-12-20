@@ -264,3 +264,5 @@ textarea.field { min-height: 150px; resize: vertical; }
 .hero .f2 { right: 12%; top: 46%; left: auto; }
 .hero .f3 { right: 3%; top: 66%; left: auto; }
 @media (max-width: 1020px) { .hero .f1 { right: 4%; top: 16%; } .hero .f3 { right: 4%; top: auto; bottom: 110px; } }
+.wrap.trust { padding: 22px 32px 26px; }
+@media (max-width: 640px) { .wrap.trust { padding: 18px 20px 22px; } }
