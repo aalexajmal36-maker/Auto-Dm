@@ -118,6 +118,8 @@ const App = {
     const cur = (location.hash.slice(2).split(/[/?]/)[0]) || 'dashboard';
     const items = NAV.map(([k, ic, t]) => `<a href="#/${k}" class="${cur === k ? 'on' : ''}">${ic}${t}${k === 'chat' && App.state.unread ? `<span class="badge">${App.state.unread}</span>` : ''}</a>`).join('');
     $('#nav').innerHTML = items;
+    const cc = (App.state.settings || {}).connection || {};
+    $('#mtop').innerHTML = `<a class="brand" href="#/dashboard"><div class="mark">A</div>AutoDM <span class="pro">Pro</span></a><a class="mtacct" href="#/settings">${cc.connected ? (cc.pic ? `<img src="${esc(cc.pic)}">` : '<div class="av">IG</div>') + `<span>@${esc(cc.username || '')}</span>` : '<span>Connect Instagram</span>'}</a><button class="mtout" onclick="App.logout()" aria-label="Log out">${IC.out}</button>`;
     $('#bottomnav').innerHTML = NAV.filter(n => n[0] !== 'broadcasts').map(([k, ic, t]) => `<a href="#/${k}" class="${cur === k ? 'on' : ''}">${ic}${t.replace('Live ', '')}${k === 'chat' && App.state.unread ? `<span class="badge">${App.state.unread}</span>` : ''}</a>`).join('');
     const c = (App.state.settings || {}).connection || {};
     $('#acct').outerHTML = c.connected
@@ -439,6 +441,7 @@ Pages.settings = async (el, sub, params) => {
     ${owner ? `<div class="card sect"><div class="hd"><h3>Website waitlist</h3><div class="small muted">People who joined from your website, and contact-form messages.</div></div><div class="bd" id="wlbox"><div class="small muted">Loading…</div></div></div>` : ''}
 
     ${s.passwordFromEnv || !owner ? '' : `<div class="card sect"><div class="hd"><h3>Password</h3></div><div class="bd"><div class="row" style="margin-top:12px"><input class="inp" type="password" id="npw" placeholder="New password"><button class="btn" id="npwb">Change</button></div></div></div>`}
+    <div class="card sect"><div class="bd row" style="padding:16px 18px"><div class="grow"><b>${esc(((App.state.me || {}).user || {}).name || 'Your account')}</b><div class="small muted">${esc(((App.state.me || {}).user || {}).email || ((App.state.me || {}).user || {}).phone || 'Signed in')}</div></div><button class="btn" onclick="App.logout()">${IC.out} Log out</button></div></div>
   </div>`;
 
   api('GET', '/api/waitlist').then(list => {

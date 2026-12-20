@@ -367,11 +367,31 @@ h3{font-size:15px;font-weight:600;letter-spacing:-.01em}
   #bottomnav .badge{left:56%}
   .kpi .v{font-size:24px}
 }
+
+#mtop{display:none}
+.btn svg{width:16px;height:16px}
+@media(max-width:820px){
+  #shell{flex-direction:column}
+  #mtop{display:flex;align-items:center;gap:10px;height:54px;padding:0 12px 0 14px;background:#fff;border-bottom:1px solid var(--line);flex:none}
+  #mtop .brand{padding:0;font-size:15.5px;margin-right:auto}
+  #mtop .brand .mark{width:26px;height:26px;font-size:13px}
+  .mtacct{display:flex;align-items:center;gap:7px;max-width:150px;font-size:13px;font-weight:500;color:var(--text);text-decoration:none;border:1px solid var(--line);border-radius:99px;padding:4px 10px 4px 4px}
+  .mtacct span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mtacct img,.mtacct .av{width:24px;height:24px;border-radius:50%;font-size:9px}
+  .mtacct:not(:has(img,.av)){padding:6px 12px}
+  .mtout{border:1px solid var(--line);background:#fff;border-radius:10px;width:36px;height:36px;display:grid;place-items:center;color:#3d3d46;cursor:pointer}
+  .mtout svg{width:18px;height:18px}
+  #main{flex:1;width:100%;min-width:0}
+  .chat{grid-template-columns:minmax(0,1fr)!important;width:100%}
+  .citem>div{min-width:0}
+  .chat{height:calc(100dvh - 58px - 54px)}
+}
 </style>
 </head>
 <body>
 <div id="auth" class="hidden"></div>
 <div id="shell" class="hidden">
+  <header id="mtop"></header>
   <aside id="side">
     <a class="brand" href="/"><div class="mark">A</div>AutoDM <span class="pro">Pro</span></a>
     <div id="acct" class="acct"></div>
