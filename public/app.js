@@ -27,7 +27,7 @@ const TRIG = {
   comment: { e: '💬', t: 'Comment on post or reel' }, dm: { e: '✉️', t: 'DM keyword' }, story_reply: { e: '📸', t: 'Story reply' },
   story_mention: { e: '📣', t: 'Story mention' }, welcome: { e: '👋', t: 'Welcome (first DM)' }, default: { e: '🤖', t: 'Default reply' }, none: { e: '🔗', t: 'No trigger (used by buttons, broadcasts)' },
 };
-const DOT = { run: '#6b4eff', lead: '#16a36a', error: '#e0434a', skip: '#b5b5c4', system: '#c27a00', handoff: '#ff4f8b', broadcast: '#2e8bff' };
+const DOT = { run: '#e6286f', lead: '#14935f', error: '#d93a42', skip: '#c4c4cc', system: '#b26a00', handoff: '#0f0f14', broadcast: '#6b6b76' };
 
 function modal(title, body, { wide, footer } = {}) {
   const m = h(`<div class="modal"><div class="box ${wide ? 'wide' : ''}"><div class="mh"><h2>${title}</h2><button class="btn icon" data-x>✕</button></div><div class="mb"></div>${footer ? '<div class="mf"></div>' : ''}</div></div>`);
@@ -60,9 +60,19 @@ function tagInput(values, suggestions, onChange) {
   return wrap;
 }
 
+const ICON = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const IC = {
+  home: ICON('M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z'),
+  auto: ICON('M13 2 4 14h7l-1 8 9-12h-7z'),
+  chat: ICON('M21 12a8.5 8.5 0 0 1-12.4 7.6L3 21l1.4-5.2A8.5 8.5 0 1 1 21 12z'),
+  users: ICON('M16 20v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 20v-1a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8'),
+  cast: ICON('M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1zM16 8.5a5 5 0 0 1 0 7M19 5.5a9 9 0 0 1 0 13'),
+  gear: ICON('M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'),
+  out: ICON('M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9'),
+};
 const NAV = [
-  ['dashboard', '📊', 'Dashboard'], ['automations', '⚡', 'Automations'], ['chat', '💬', 'Live Chat'],
-  ['contacts', '👥', 'Contacts'], ['broadcasts', '📢', 'Broadcasting'], ['settings', '⚙️', 'Settings'],
+  ['dashboard', IC.home, 'Home'], ['automations', IC.auto, 'Automations'], ['chat', IC.chat, 'Live Chat'],
+  ['contacts', IC.users, 'Contacts'], ['broadcasts', IC.cast, 'Broadcasting'], ['settings', IC.gear, 'Settings'],
 ];
 
 const App = {
@@ -106,13 +116,17 @@ const App = {
   },
   drawNav() {
     const cur = (location.hash.slice(2).split(/[/?]/)[0]) || 'dashboard';
-    const items = NAV.map(([k, ic, t]) => `<a href="#/${k}" class="${cur === k ? 'on' : ''}"><span class="ic">${ic}</span>${t}${k === 'chat' && App.state.unread ? `<span class="badge">${App.state.unread}</span>` : ''}</a>`).join('');
+    const items = NAV.map(([k, ic, t]) => `<a href="#/${k}" class="${cur === k ? 'on' : ''}">${ic}${t}${k === 'chat' && App.state.unread ? `<span class="badge">${App.state.unread}</span>` : ''}</a>`).join('');
     $('#nav').innerHTML = items;
-    $('#bottomnav').innerHTML = NAV.filter(n => n[0] !== 'broadcasts').map(([k, ic, t]) => `<a href="#/${k}" class="${cur === k ? 'on' : ''}"><span class="ic">${ic}</span>${t.replace('Live ', '')}${k === 'chat' && App.state.unread ? `<span class="badge">${App.state.unread}</span>` : ''}</a>`).join('');
+    $('#bottomnav').innerHTML = NAV.filter(n => n[0] !== 'broadcasts').map(([k, ic, t]) => `<a href="#/${k}" class="${cur === k ? 'on' : ''}">${ic}${t.replace('Live ', '')}${k === 'chat' && App.state.unread ? `<span class="badge">${App.state.unread}</span>` : ''}</a>`).join('');
     const c = (App.state.settings || {}).connection || {};
-    $('#acct').innerHTML = c.connected
-      ? `${c.pic ? `<img src="${esc(c.pic)}">` : '<div class="av">IG</div>'}<div class="grow"><b>@${esc(c.username || 'connected')}</b><div class="muted small">Instagram connected</div></div><button class="btn icon sm" title="Log out" onclick="App.logout()">⎋</button>`
-      : `<div class="av" style="background:#ddd">IG</div><div class="grow"><b>Not connected</b><div class="small"><a href="#/settings">Connect Instagram</a></div></div><button class="btn icon sm" title="Log out" onclick="App.logout()">⎋</button>`;
+    $('#acct').outerHTML = c.connected
+      ? `<a id="acct" class="acct" href="#/settings">${c.pic ? `<img src="${esc(c.pic)}">` : '<div class="av">IG</div>'}<div class="grow"><b>@${esc(c.username || 'connected')}</b><div class="muted"><span class="dot-ok"></span>Instagram</div></div></a>`
+      : `<a id="acct" class="acct" href="#/settings"><div class="av">IG</div><div class="grow"><b>Connect Instagram</b><div class="muted"><span class="dot-off"></span>Not connected</div></div></a>`;
+    const me = App.state.me || {}, u = me.usage || {}, plan = me.plan || {};
+    const lim = plan.dmsPerMonth || 0, used = u.dmsThisMonth || 0;
+    $('#sidefoot').innerHTML = (me.owner ? '' : `<div class="planbox"><b>${esc(plan.name || 'Free')} plan</b>${lim ? `<div class="meter"><i style="width:${Math.min(100, Math.round(used / lim * 100))}%"></i></div><span class="muted">${used.toLocaleString()} of ${lim.toLocaleString()} DMs this month</span>` : ''}</div>`)
+      + `<button class="sidelink" onclick="App.logout()">${IC.out}Log out</button>`;
   },
   async pollUnread() {
     try { const r = await api('GET', '/api/contacts?filter=unread'); if (r.total !== App.state.unread) { App.state.unread = r.total; App.drawNav(); } } catch (e) { }
@@ -140,26 +154,37 @@ Pages.dashboard = async (el) => {
   const d = await api('GET', '/api/overview');
   const t = d.totals, max = Math.max(1, ...d.days.map(x => x.sent || 0));
   const ctr = t.sent14 ? Math.round((t.clicks14 / t.sent14) * 100) : 0;
+  const c = (App.state.settings || {}).connection || {};
+  const me = App.state.me || {}, u = me.user || {};
+  const first = u.name && u.name !== 'Owner' ? u.name.split(' ')[0] : '';
+  const hour = new Date().getHours(), hi = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const hasFlow = d.flows.length > 0, hasLive = d.flows.some(f => f.enabled);
+  const steps = [
+    [c.connected || d.connected.connected, 'Connect Instagram', 'Link the account you want to automate.', '#/settings'],
+    [hasFlow, 'Create an automation', 'Pick a template, like comment to DM.', '#/automations?new=1'],
+    [hasLive, 'Go live', 'Turn it on and watch the DMs go out.', '#/automations'],
+  ];
+  const total14 = d.days.reduce((sum, x) => sum + (x.sent || 0), 0);
   el.innerHTML = `<div class="page">
-    <div class="ph"><div><h1>Dashboard</h1><p>Last 14 days on Instagram</p></div><a class="btn primary" href="#/automations?new=1">+ New automation</a></div>
-    ${d.connected.storage && !d.connected.storage.mongo ? `<div class="banner err"><span style="font-size:20px">💾</span><div class="grow"><b>Your data isn't being saved permanently.</b><div class="small">${esc(d.connected.storage.error || 'Add MONGODB_URI in Render so AutoDM Pro remembers everything after restarts.')}</div></div></div>` : ''}
-    ${!d.connected.connected ? `<div class="banner warn"><span style="font-size:20px">🔌</span><div class="grow"><b>Connect your Instagram to go live.</b><div class="small">Your automations won't run until your account is connected.</div></div><a class="btn primary" href="#/settings">Connect</a></div>` : ''}
-    ${d.connected.dryRun ? `<div class="banner info"><span>🧪</span><div class="grow small"><b>Test mode is on.</b> Messages are logged, not really sent. Remove DRY_RUN in your hosting settings to go live.</div></div>` : ''}
-    ${t.needsHuman ? `<div class="banner ok"><span style="font-size:20px">🙋</span><div class="grow"><b>${t.needsHuman} ${t.needsHuman === 1 ? 'person wants' : 'people want'} to talk to you.</b></div><a class="btn" href="#/chat?filter=human">Open chats</a></div>` : ''}
+    <div class="ph"><div><h1 class="greet">${hi}${first ? ', ' + esc(first) : ''}</h1><p>${c.connected ? `Here's how <b>@${esc(c.username)}</b> did in the last 14 days.` : 'Set up your first Instagram automation in a few minutes.'}</p></div><a class="btn primary" href="#/automations?new=1">New automation</a></div>
+    ${d.connected.storage && !d.connected.storage.mongo ? `<div class="banner err"><div class="grow"><b>Your data isn't being saved permanently.</b><div class="small">${esc(d.connected.storage.error || 'Add MONGODB_URI in Render so AutoDM Pro remembers everything after restarts.')}</div></div></div>` : ''}
+    ${d.connected.dryRun ? `<div class="banner info"><div class="grow small"><b>Test mode is on.</b> Messages are logged, not really sent.</div></div>` : ''}
+    ${t.needsHuman ? `<div class="banner ok"><div class="grow"><b>${t.needsHuman} ${t.needsHuman === 1 ? 'person wants' : 'people want'} to talk to you.</b></div><a class="btn" href="#/chat?filter=human">Open Live Chat</a></div>` : ''}
+    ${steps.every(x => x[0]) ? '' : `<div class="getstart">${steps.map(([done, title, text, href], i) => `<a class="card gs ${done ? 'done' : ''}" href="${href}"><div class="n">${done ? '✓' : i + 1}</div><div><b>${title}</b><span>${text}</span></div></a>`).join('')}</div>`}
     <div class="grid kpis">
-      ${[['Contacts', t.contacts, `+${t.newContacts14} new`], ['Open conversations', t.active24h, 'can message now'], ['DMs sent', t.sent14, `${t.comments14} comments seen`], ['Link clicks', t.clicks14, `${ctr}% click rate`], ['Leads collected', t.leads14, 'emails, phones…']]
-        .map(([l, v, s]) => `<div class="card kpi"><div class="l">${l}</div><div class="v">${Number(v || 0).toLocaleString()}</div><div class="s">${s}</div></div>`).join('')}
+      ${[['Contacts', t.contacts, t.newContacts14 ? `+${t.newContacts14} in 14 days` : 'No new contacts yet', t.newContacts14], ['DMs sent', t.sent14, `${t.comments14} comments replied to`], ['Link clicks', t.clicks14, `${ctr}% click rate`], ['Leads', t.leads14, 'Emails and phone numbers']]
+        .map(([l, v, sub, up]) => `<div class="card kpi"><div class="l">${l}</div><div class="v">${Number(v || 0).toLocaleString()}</div><div class="s ${up ? 'up' : 'muted'}">${sub}</div></div>`).join('')}
     </div>
-    <div class="grid two" style="margin-top:14px">
-      <div class="card pad"><div class="row"><h3 class="grow">DMs sent per day</h3><span class="chip">${d.days.reduce((s, x) => s + (x.sent || 0), 0)} total</span></div>
-        <div class="bars">${d.days.map(x => `<div class="b" title="${x.day}: ${x.sent || 0} sent, ${x.clicks || 0} clicks"><i style="height:${Math.round(((x.sent || 0) / max) * 100)}%"></i><span>${x.day.slice(8)}</span></div>`).join('')}</div></div>
-      <div class="card pad"><div class="row"><h3 class="grow">Recent activity</h3><a class="small" href="#/settings/activity">See all</a></div>
-        ${d.logs.length ? d.logs.slice(0, 7).map(l => `<div class="log"><span class="dot" style="background:${DOT[l.type] || '#999'}"></span><div class="grow">${esc(l.message)}</div><time>${ago(l.at)}</time></div>`).join('') : '<div class="empty" style="padding:24px 0">No activity yet</div>'}</div>
+    <div class="grid two" style="margin-top:12px">
+      <div class="card pad"><div class="row"><h3 class="grow">DMs sent</h3><span class="muted small">${total14.toLocaleString()} in 14 days</span></div>
+        <div class="bars">${d.days.map(x => `<div class="b" title="${x.day}: ${x.sent || 0} sent, ${x.clicks || 0} clicks"><i class="${x.sent ? '' : 'zero'}" style="height:${x.sent ? Math.max(3, Math.round(((x.sent || 0) / max) * 100)) : 1}%"></i><span>${x.day.slice(8)}</span></div>`).join('')}</div></div>
+      <div class="card pad"><div class="row"><h3 class="grow">Recent activity</h3><a class="small" href="#/settings/activity" style="color:var(--mute)">See all</a></div>
+        ${d.logs.length ? d.logs.slice(0, 6).map(l => `<div class="log"><span class="dot" style="background:${DOT[l.type] || '#999'}"></span><div class="grow">${esc(l.message)}</div><time>${ago(l.at)}</time></div>`).join('') : '<div class="empty" style="padding:28px 0">Activity shows up here once your automations run.</div>'}</div>
     </div>
-    <div class="card" style="margin-top:14px">
-      <div class="pad" style="padding-bottom:6px"><h3>Top automations</h3></div>
-      ${d.flows.length ? `<table class="t"><tr><th>Name</th><th>Runs</th><th>Sent</th><th>Clicks</th><th>CTR</th></tr>${d.flows.map(f => `<tr class="click" onclick="location.hash='#/flow/${f.id}'"><td><b>${esc(f.name)}</b> ${f.enabled ? '<span class="chip ok">Live</span>' : '<span class="chip">Off</span>'}</td><td>${f.runs || 0}</td><td>${f.sent || 0}</td><td>${f.clicks || 0}</td><td>${f.sent ? Math.round(((f.clicks || 0) / f.sent) * 100) + '%' : '—'}</td></tr>`).join('')}</table>`
-        : `<div class="empty"><div class="big">⚡</div>No automations yet<br><br><a class="btn primary" href="#/automations?new=1">Create your first one</a></div>`}
+    <div class="card" style="margin-top:12px;overflow:hidden">
+      <div class="pad row" style="padding-bottom:14px"><h3 class="grow">Automations</h3><a class="small" href="#/automations" style="color:var(--mute)">View all</a></div>
+      ${d.flows.length ? `<table class="t"><tr><th>Name</th><th>Runs</th><th>Sent</th><th class="hide-m">Clicks</th><th class="hide-m">CTR</th></tr>${d.flows.map(f => `<tr class="click" onclick="location.hash='#/flow/${f.id}'"><td><b style="font-weight:600">${esc(f.name)}</b> ${f.enabled ? '<span class="chip ok">Live</span>' : '<span class="chip">Off</span>'}</td><td>${f.runs || 0}</td><td>${f.sent || 0}</td><td class="hide-m">${f.clicks || 0}</td><td class="hide-m">${f.sent ? Math.round(((f.clicks || 0) / f.sent) * 100) + '%' : '—'}</td></tr>`).join('')}</table>`
+        : `<div class="empty">No automations yet.<br><br><a class="btn primary" href="#/automations?new=1">Create your first automation</a></div>`}
     </div></div>`;
 };
 
