@@ -269,3 +269,106 @@ textarea.field { min-height: 150px; resize: vertical; }
 .hero-grid > * { min-width: 0; }
 @media (max-width: 1060px) { .hero-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) { .phone-wrap { width: min(340px, 100%); } .phone { height: 560px; } .reel { height: 200px; } .hero-sub { font-size: 19px; } }
+
+/* ===== Clean pass: one typeface, calmer weights, consistent 8px spacing ===== */
+:root {
+  --display: "Geist", system-ui, -apple-system, sans-serif;
+  --body: "Geist", system-ui, -apple-system, sans-serif;
+  --mono: "Geist", system-ui, sans-serif;
+  --ink: #111114;
+  --grey: #6B6B76;
+  --line: #E8E8EC;
+  --mist: #F5F5F7;
+  --wrap: 1180px;
+}
+body { font-size: 17px; line-height: 1.6; letter-spacing: -0.005em; }
+h1, h2, h3 { font-weight: 700; }
+h1 { font-size: clamp(44px, 6.2vw, 80px); line-height: 1.02; letter-spacing: -0.045em; }
+h2 { font-size: clamp(32px, 4vw, 52px); line-height: 1.08; letter-spacing: -0.035em; }
+h3 { font-size: 22px; line-height: 1.25; letter-spacing: -0.02em; font-weight: 600; }
+
+/* labels and buttons: sentence case, no typewriter */
+.mono, .btn, .topbar, .nav-links a, .nav-login, .hero-cta .note, .badge, .hint, .stat, .join label,
+.foot-grid h4, .foot-bottom, .price small, .msg.note, .doc label, .plan .tag {
+  font-family: var(--body); text-transform: none; letter-spacing: 0;
+}
+.mono { font-size: 14px; font-weight: 500; color: var(--grey); }
+.btn { font-size: 16px; font-weight: 600; padding: 15px 26px; }
+.btn-sm { font-size: 15px; padding: 11px 20px; }
+.topbar { font-size: 14px; padding: 10px 16px; }
+.topbar a { font-weight: 600; }
+.nav { padding: 22px 0; }
+.nav-links { gap: 34px; }
+.nav-links a, .nav-login { font-size: 15px; font-weight: 500; opacity: 0.8; }
+.logo { font-size: 24px; font-weight: 700; letter-spacing: -0.04em; }
+.foot-grid a.logo { font: 700 24px/1 var(--display); }
+
+/* hero */
+.hero-grid { padding: 64px 0 56px; gap: 64px; }
+.hero-sub { font-size: 20px; line-height: 1.55; color: #C9C9D2; margin: 24px 0 36px; max-width: 28em; }
+.hero-cta .note { font-size: 14px; color: #9D9DAA; line-height: 1.45; }
+.badges { gap: 40px; padding: 32px 0 40px; margin-top: 8px; }
+.badge { font-size: 14px; line-height: 1.4; color: #BDBDC8; }
+.hint { font-size: 13px; color: #8E8E9A; }
+.bubble { font-weight: 500; }
+
+/* marquee: lighter */
+.marquee { padding: 18px 0; }
+.marquee-track { font: 600 26px/1 var(--display); letter-spacing: -0.02em; gap: 40px; }
+.marquee-track span { gap: 40px; }
+.marquee-track span::after { width: 8px; height: 8px; }
+
+/* sections: one rhythm */
+section { padding-top: 128px; }
+.sec-head { margin-bottom: 56px; max-width: 720px; }
+.sec-head p { font-size: 19px; margin-top: 16px; }
+.sec-icon { width: 56px; height: 56px; border-radius: 16px; font-size: 26px; margin-bottom: 24px; }
+
+/* cards: same radius family, same padding */
+.feat, .ba-card, .step, .plan { border-radius: 28px; padding: 40px; }
+.features, .ba, .steps, .plans { gap: 24px; }
+.feat { min-height: 400px; gap: 12px; }
+.feat p, .step p { font-size: 17px; }
+.chip, .chip-btn { font-weight: 500; font-size: 15px; }
+.stat { font-size: 13px; font-weight: 500; }
+.stat b { font: 700 28px/1 var(--display); }
+.ba-card { gap: 24px; }
+.ba-card h2 { font-size: clamp(30px, 3.2vw, 42px); }
+.ba-card li { font-size: 17px; padding: 15px 0; }
+.examples { border-radius: 32px; padding: 56px; gap: 64px; }
+.ex { font: 600 20px/1.25 var(--display); padding: 20px 24px; border-radius: 18px; }
+.ex .mono { color: var(--pink); }
+.ex[aria-selected="true"] .mono { color: #FF9CC4; }
+.ex-desc { font-size: 17px; }
+.step h3 { margin: 14px 0 8px; }
+.price { font: 700 52px/1 var(--display); letter-spacing: -0.04em; }
+.price small { font-size: 16px; font-weight: 500; }
+.plan ul { font-size: 16px; gap: 12px; margin: 28px 0 32px; }
+.plan .tag { font-size: 13px; font-weight: 600; padding: 6px 12px; }
+.plan-for { font-size: 16px; margin: 6px 0 24px; }
+.faq summary { font: 600 20px/1.35 var(--display); letter-spacing: -0.015em; padding: 26px 0; }
+.faq details p { font-size: 17px; margin: -6px 0 26px; }
+.join { margin-top: 128px; border-radius: 32px; padding: 64px; }
+.join h2 { font-size: clamp(40px, 5vw, 64px); }
+.join > div > p { font-size: 19px; }
+.join label { font-size: 14px; font-weight: 500; }
+.field { font-size: 16px; padding: 15px 18px; border-radius: 14px; }
+.form-note { font-size: 15px; font-weight: 500; }
+footer { margin-top: 128px; padding: 72px 0 40px; }
+.foot-grid h4 { font-size: 14px; font-weight: 500; }
+.foot-grid a { font-size: 15px; }
+.foot-bottom { font-size: 14px; }
+.foot-word { font-weight: 700; letter-spacing: -0.05em; }
+.doc h1 { font-size: clamp(40px, 5vw, 64px); }
+.doc h2 { font-size: 26px; }
+.doc label { font-size: 14px; font-weight: 500; }
+
+@media (max-width: 1060px) { .examples { padding: 32px; } .join { padding: 40px 28px; } }
+@media (max-width: 600px) {
+  body { font-size: 16px; }
+  section { padding-top: 96px; }
+  .feat, .ba-card, .step, .plan { padding: 28px; border-radius: 24px; }
+  .hero-grid { padding: 40px 0 48px; }
+  .marquee-track { font-size: 22px; }
+}
+.bubble.b2 { top: 560px; right: -60px; }
