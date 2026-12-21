@@ -30,6 +30,56 @@ const TRIG = {
 };
 const DOT = { run: '#e6286f', lead: '#14935f', error: '#d93a42', skip: '#c4c4cc', system: '#b26a00', handoff: '#0f0f14', broadcast: '#6b6b76' };
 
+// ---------- Plans & payments (Razorpay) ----------
+const PLAN_INFO = {
+  pro: { name: 'Pro', price: '₹99', points: ['Unlimited live automations', '10,000 DMs a month', 'Instagram, Facebook and WhatsApp'] },
+  business: { name: 'Business', price: '₹499', points: ['Everything in Pro', '50,000 DMs a month', 'Priority support'] },
+};
+const fmtDate = d => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+function planCardHtml(me, bill, bar) {
+  const b = bill || {}, cur = me.plan.id, st = b.status;
+  const line = cur === 'free' ? 'Free plan. Upgrade anytime, cancel anytime.'
+    : b.cancelAtEnd ? `Cancelled. ${me.plan.name} stays on until ${fmtDate(b.planUntil)}.`
+    : st === 'active' ? `Renews automatically on ${fmtDate(b.planUntil)}.`
+    : st === 'pending' ? 'Your last payment failed. Razorpay will retry, so check your UPI app or card.'
+    : st === 'halted' ? 'Payments failed. Upgrade again below to keep your plan.'
+    : b.planUntil ? `Paid until ${fmtDate(b.planUntil)}.` : `${me.plan.name} plan.`;
+  const opt = k => {
+    const p = PLAN_INFO[k], isCur = cur === k && st !== 'halted';
+    return `<div class="planopt ${isCur ? 'cur' : ''}"><div class="row"><b class="grow">${p.name}</b>${isCur ? '<span class="chip ok">Current</span>' : ''}</div>
+      <div class="pp"><span>${p.price}</span>/month</div><ul>${p.points.map(x => `<li>${x}</li>`).join('')}</ul>
+      ${isCur ? (st === 'active' && !b.cancelAtEnd ? '<button class="btn sm" id="billcancel">Cancel subscription</button>' : '') : `<button class="btn ${k === 'pro' ? 'pink' : 'primary'}" data-upgrade="${k}">${cur === 'free' ? 'Upgrade to ' + p.name : 'Switch to ' + p.name}</button>`}</div>`;
+  };
+  return `<div class="card sect"><div class="hd"><h3>Your plan: ${esc(me.plan.name)}</h3><div class="small muted">${esc(line)}</div></div><div class="bd">
+      <div class="row" style="gap:24px;align-items:flex-start;flex-wrap:wrap;margin-top:4px">
+        <div class="grow" style="min-width:200px"><div class="small muted">DMs this month</div><b>${me.usage.dmsThisMonth.toLocaleString('en-IN')}${me.plan.dmsPerMonth ? ' / ' + me.plan.dmsPerMonth.toLocaleString('en-IN') : ''}</b>${bar(me.usage.dmsThisMonth, me.plan.dmsPerMonth)}</div>
+        <div class="grow" style="min-width:200px"><div class="small muted">Live automations</div><b>${me.usage.liveFlows}${me.plan.liveFlows ? ' / ' + me.plan.liveFlows : ''}</b>${bar(me.usage.liveFlows, me.plan.liveFlows)}</div>
+      </div>
+      <div class="planopts">${opt('pro')}${opt('business')}</div>
+      <div class="small muted" style="margin-top:10px">${b.ready ? 'Pay by UPI Autopay, card or netbanking through Razorpay. Renews monthly, cancel anytime.' : 'Online payments open very soon.'}</div>
+    </div></div>`;
+}
+function loadScript(src) {
+  return new Promise((ok, bad) => { if ([...document.scripts].some(x => x.src === src)) return ok(); const t = document.createElement('script'); t.src = src; t.onload = ok; t.onerror = () => bad(new Error("Couldn't open the payment window. Check your internet and try again.")); document.head.appendChild(t); });
+}
+async function checkout(plan) {
+  try {
+    const r = await api('POST', '/api/billing/subscribe', { plan });
+    await loadScript('https://checkout.razorpay.com/v1/checkout.js');
+    const name = PLAN_INFO[plan].name;
+    const rz = new Razorpay({
+      key: r.key, subscription_id: r.subscriptionId, name: 'AutoDM Pro', description: `${name} plan · ${r.label}/month`,
+      prefill: r.prefill, theme: { color: '#E6286F' },
+      handler: async pay => {
+        try { await api('POST', '/api/billing/verify', pay); toast(`Payment done. Welcome to ${name}! 🎉`); App.state.me = await api('GET', '/api/me').catch(() => App.state.me); Pages.settings($('#main')); }
+        catch (e) { toast(e.message); }
+      },
+    });
+    rz.on('payment.failed', x => toast((x.error && x.error.description) || 'Payment failed. Try another method.'));
+    rz.open();
+  } catch (e) { toast(e.message); }
+}
+
 // Ref link + QR code for one automation, per connected channel
 async function shareLinks(f) {
   const r = await api('GET', `/api/flows/${f.id}/links`);
@@ -92,6 +142,7 @@ const IC = {
   cast: ICON('M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1zM16 8.5a5 5 0 0 1 0 7M19 5.5a9 9 0 0 1 0 13'),
   gear: ICON('M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'),
   out: ICON('M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9'),
+  shield: ICON('M12 3l8 3v6c0 4.6-3.4 8.3-8 9-4.6-.7-8-4.4-8-9V6zM9 12l2 2 4-4'),
 };
 const NAV = [
   ['dashboard', IC.home, 'Home'], ['automations', IC.auto, 'Automations'], ['chat', IC.chat, 'Live Chat'],
@@ -139,7 +190,8 @@ const App = {
   },
   drawNav() {
     const cur = (location.hash.slice(2).split(/[/?]/)[0]) || 'dashboard';
-    const items = NAV.map(([k, ic, t]) => `<a href="#/${k}" class="${cur === k ? 'on' : ''}">${ic}${t}${k === 'chat' && App.state.unread ? `<span class="badge">${App.state.unread}</span>` : ''}</a>`).join('');
+    const nav = (App.state.me || {}).owner ? [...NAV.slice(0, 5), ['admin', IC.shield, 'Customers'], NAV[5]] : NAV;
+    const items = nav.map(([k, ic, t]) => `<a href="#/${k}" class="${cur === k ? 'on' : ''}">${ic}${t}${k === 'chat' && App.state.unread ? `<span class="badge">${App.state.unread}</span>` : ''}</a>`).join('');
     $('#nav').innerHTML = items;
     const cc = (App.state.settings || {}).connection || {};
     $('#mtop').innerHTML = `<a class="brand" href="#/dashboard"><div class="mark">A</div>AutoDM <span class="pro">Pro</span></a><a class="mtacct" href="#/settings">${cc.connected ? (cc.pic ? `<img src="${esc(cc.pic)}">` : '<div class="av">IG</div>') + `<span>@${esc(cc.username || '')}</span>` : '<span>Connect Instagram</span>'}</a><button class="mtout" onclick="App.logout()" aria-label="Log out">${IC.out}</button>`;
@@ -173,6 +225,40 @@ const App = {
 
 // ======================== PAGES ========================
 const Pages = {};
+
+// ---------- Owner: customers ----------
+Pages.admin = async (el) => {
+  if (!(App.state.me || {}).owner) { location.hash = '#/dashboard'; return; }
+  el.innerHTML = '<div class="page"><div class="spin"></div></div>';
+  const d = await api('GET', '/api/admin/customers');
+  const t = d.totals;
+  const tag = r => [r.instagram && '@' + esc(r.instagram), r.facebook && 'FB: ' + esc(r.facebook), r.whatsapp && 'WA: +' + esc(r.whatsapp)].filter(Boolean).join('<br>') || '<span class="muted">Not connected</span>';
+  el.innerHTML = `<div class="page">
+    <div class="ph"><div><h1>Customers</h1><p>Everyone who signed up, their plan and usage. Change a plan by hand after a UPI or bank payment.</p></div></div>
+    ${d.razorpay.ready ? (d.razorpay.webhook ? '' : '<div class="banner warn"><div class="grow small"><b>Razorpay webhook secret missing.</b> Renewals and failed payments won\'t update plans until RAZORPAY_WEBHOOK_SECRET is set in Render.</div></div>') : '<div class="banner info"><div class="grow small"><b>Online payments are off.</b> Add your Razorpay keys in Render to turn them on. Until then, upgrade customers here after they pay you.</div></div>'}
+    <div class="grid kpis"><div class="card kpi"><div class="l">Customers</div><div class="v">${t.customers}</div></div><div class="card kpi"><div class="l">Paying</div><div class="v">${t.paid}</div></div><div class="card kpi"><div class="l">Monthly revenue</div><div class="v">₹${t.mrr.toLocaleString('en-IN')}</div><div class="s muted">from active plans</div></div></div>
+    <div class="card" style="margin-top:12px;overflow:auto">${d.customers.length ? `<table class="t"><tr><th>Customer</th><th>Plan</th><th>Paid until</th><th class="hide-m">Connected</th><th class="hide-m">DMs this month</th><th class="hide-m">Joined</th><th></th></tr>
+      ${d.customers.map(r => `<tr data-uid="${esc(r.uid)}"><td><b style="font-weight:600">${esc(r.name || r.email || r.phone || 'Customer')}</b><div class="small muted">${esc([r.email, r.phone].filter(x => x && x !== (r.name || r.email || r.phone)).join(' · '))}</div>${r.disabled ? '<span class="chip">Turned off</span>' : ''}${r.billing ? `<div class="small muted">Razorpay: ${esc(r.billing.status)}${r.billing.cancelAtEnd ? ', cancels at end' : ''}</div>` : ''}</td>
+        <td><select class="inp sm" data-f="plan">${['free', 'pro', 'business'].map(p => `<option value="${p}" ${r.setPlan === p ? 'selected' : ''}>${p[0].toUpperCase() + p.slice(1)}</option>`).join('')}</select>${r.plan !== r.setPlan ? `<div class="small" style="color:var(--err)">Expired → Free</div>` : ''}</td>
+        <td><input class="inp sm" type="date" data-f="until" value="${r.planUntil ? new Date(new Date(r.planUntil).getTime() + 5.5 * 3600e3).toISOString().slice(0, 10) : ''}"></td>
+        <td class="hide-m small">${tag(r)}</td><td class="hide-m">${r.dmsThisMonth.toLocaleString('en-IN')}</td><td class="hide-m small muted">${r.createdAt ? fmtDate(r.createdAt) : ''}</td>
+        <td style="white-space:nowrap"><button class="btn sm primary" data-save>Save</button> <button class="btn sm" data-off>${r.disabled ? 'Turn on' : 'Turn off'}</button></td></tr>`).join('')}</table>`
+      : '<div class="empty">No customers yet. Share your website to get your first sign-ups.</div>'}</div>
+    <div class="card sect" style="margin-top:12px"><div class="hd"><h3>Owner Google login</h3><div class="small muted">Google emails that open this owner dashboard instead of a new customer account.</div></div><div class="bd">
+      ${d.ownerEmailsFromEnv ? '<div class="small muted" style="margin-top:10px">Set by OWNER_EMAILS in Render.</div>' : `<div class="row" style="margin-top:10px"><input class="inp" id="ownem" type="email" placeholder="you@gmail.com" value="${esc(d.ownerEmails)}"><button class="btn primary" id="ownsave">Save</button></div>`}
+    </div></div></div>`;
+  $$('[data-save]', el).forEach(b => b.onclick = async () => {
+    const tr = b.closest('tr');
+    try { await api('POST', `/api/admin/customers/${tr.dataset.uid}`, { plan: $('[data-f=plan]', tr).value, planUntil: $('[data-f=until]', tr).value }); toast('Saved'); Pages.admin(el); } catch (e) { toast(e.message); }
+  });
+  $$('[data-off]', el).forEach(b => b.onclick = async () => {
+    const tr = b.closest('tr'), r = d.customers.find(x => x.uid === tr.dataset.uid);
+    if (!r.disabled && !(await confirmBox('They will be logged out and their automations stop replying until you turn them back on.', 'Turn off'))) return;
+    await api('POST', `/api/admin/customers/${tr.dataset.uid}`, { disabled: !r.disabled }); Pages.admin(el);
+  });
+  if ($('#ownsave', el)) $('#ownsave', el).onclick = async () => { try { const r = await api('POST', '/api/admin/owner-emails', { emails: $('#ownem', el).value }); toast(r.ownerEmails ? 'Saved' : 'Cleared'); } catch (e) { toast(e.message); } };
+};
+
 
 Pages.dashboard = async (el) => {
   el.innerHTML = '<div class="page"><div class="spin"></div></div>';
@@ -423,13 +509,8 @@ Pages.settings = async (el, sub, params) => {
   const me = await api('GET', '/api/me').catch(() => null); App.state.me = me;
   const owner = !me || me.owner;
   const bar = (used, max) => max ? `<div style="height:6px;border-radius:9px;background:var(--soft);overflow:hidden;margin-top:6px"><div style="height:100%;width:${Math.min(100, Math.round(used / max * 100))}%;background:${used >= max ? 'var(--err)' : 'var(--accent)'}"></div></div>` : '';
-  const planCard = me && !me.owner ? `<div class="card sect"><div class="hd"><h3>Your plan: ${esc(me.plan.name)}</h3><div class="small muted">${esc(me.user.email || me.user.phone || '')}</div></div><div class="bd">
-      <div class="row" style="gap:24px;align-items:flex-start;flex-wrap:wrap">
-        <div class="grow" style="min-width:200px"><div class="small muted">DMs this month</div><b>${me.usage.dmsThisMonth}${me.plan.dmsPerMonth ? ' / ' + me.plan.dmsPerMonth.toLocaleString('en-IN') : ''}</b>${bar(me.usage.dmsThisMonth, me.plan.dmsPerMonth)}</div>
-        <div class="grow" style="min-width:200px"><div class="small muted">Live automations</div><b>${me.usage.liveFlows}${me.plan.liveFlows ? ' / ' + me.plan.liveFlows : ''}</b>${bar(me.usage.liveFlows, me.plan.liveFlows)}</div>
-      </div>
-      ${me.plan.id === 'free' ? `<div class="banner" style="margin-top:14px">⚡ <div class="grow"><b>Pro is ₹99/month</b> for unlimited automations and 10,000 DMs. Online upgrades open soon.</div></div>` : ''}
-    </div></div>` : '';
+  const bill = me && !me.owner ? await api('GET', '/api/billing').catch(() => null) : null;
+  const planCard = me && !me.owner ? planCardHtml(me, bill, bar) : '';
   if (sub === 'activity') return Pages.activity(el);
   const c = s.connection;
   const copy = (v) => `<div class="copy"><code>${esc(v)}</code><button class="btn sm" onclick="navigator.clipboard.writeText('${esc(v)}');toast('Copied')">Copy</button></div>`;
@@ -493,6 +574,13 @@ Pages.settings = async (el, sub, params) => {
     $('#acctsw').innerHTML = `<label class="f">Use this Instagram account</label><div class="row"><select class="inp" id="acsel">${r.accounts.map(a => `<option value="${a.id}" ${a.id === r.current ? 'selected' : ''}>@${esc(a.username)}</option>`).join('')}</select><button class="btn primary" id="acgo">Switch</button></div>`;
     $('#acgo').onclick = async () => { try { const x = await api('POST', '/api/settings/switch', { id: $('#acsel').value }); toast('Now using @' + x.username); Pages.settings(el); } catch (e) { toast(e.message); } };
   }).catch(() => { });
+  $$('[data-upgrade]').forEach(b => b.onclick = () => checkout(b.dataset.upgrade));
+  if ($('#billcancel')) $('#billcancel').onclick = async () => {
+    if (!(await confirmBox('Your plan stays on until the end of the month you paid for, then moves to Free. No more charges.', 'Cancel subscription'))) return;
+    try { await api('POST', '/api/billing/cancel'); toast('Subscription cancelled'); Pages.settings(el); } catch (e) { toast(e.message); }
+  };
+  const want = params && params.get('upgrade');
+  if (want && bill && ['pro', 'business'].includes(want) && bill.plan !== want) { history.replaceState(null, '', '#/settings'); checkout(want); }
   const popConnect = (url, name) => e => {
     const w = 520, h = 720, x = Math.max(0, (screen.width - w) / 2), y = Math.max(0, (screen.height - h) / 2);
     const pop = window.open(url, name, `width=${w},height=${h},left=${x},top=${y}`);

@@ -86,7 +86,8 @@
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || "We couldn't sign you in. Please try again.");
       say('Welcome! Opening your dashboard…', 'ok');
-      location.href = j.isNew ? '/app#/settings' : '/app';
+      let plan = ''; try { plan = sessionStorage.getItem('adm-plan') || ''; sessionStorage.removeItem('adm-plan'); } catch (_) {}
+      location.href = plan ? '/app#/settings?upgrade=' + encodeURIComponent(plan) : (j.isNew ? '/app#/settings' : '/app');
     }
     boot().then(a => a.getRedirectResult()).then(r => { try { sessionStorage.removeItem('adm-redirect'); } catch (_) {} return r && r.user && finish(r.user); }).catch(e => say(friendly(e), 'err'));
     const social = make => async () => {
@@ -152,6 +153,7 @@
   window.AutoDMAuth = { open, mount };
   // any link/button with data-login opens the pop-up
   document.addEventListener('click', e => {
+    const pl = e.target.closest && e.target.closest('[data-plan]'); if (pl) { try { sessionStorage.setItem('adm-plan', pl.dataset.plan); } catch (_) {} }
     const t = e.target.closest('[data-login]');
     if (!t) return;
     e.preventDefault(); open(t.getAttribute('data-login') || undefined);

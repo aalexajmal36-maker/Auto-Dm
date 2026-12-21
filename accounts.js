@@ -13,7 +13,8 @@ const FIREBASE = {
   appId: process.env.FIREBASE_APP_ID || '1:565518733872:web:b467034bf36b31ceeb93f5',
 };
 const firebaseReady = () => Boolean(FIREBASE.apiKey && FIREBASE.projectId);
-const ownerEmails = () => String(process.env.OWNER_EMAILS || process.env.OWNER_EMAIL || 'aalexajmal36@gmail.com').toLowerCase().split(/[\s,]+/).filter(Boolean);
+// Google emails that log in to the owner's workspace: OWNER_EMAILS env, or the list saved on the admin page
+const ownerEmails = () => String(process.env.OWNER_EMAILS || process.env.OWNER_EMAIL || store.main().ownerEmails || '').toLowerCase().split(/[\s,]+/).filter(Boolean);
 const DRY = () => String(process.env.DRY_RUN).toLowerCase() === 'true';
 
 let jwks;
@@ -115,7 +116,7 @@ function mount(app, { secret }) {
     res.json({
       owner: req.ws === 'main',
       user: u ? { name: u.name, email: u.email, phone: u.phone, picture: u.picture } : { name: 'Owner' },
-      plan: { id: s.plan || 'free', name: plan.name, liveFlows: plan.liveFlows === Infinity ? null : plan.liveFlows, dmsPerMonth: plan.dmsPerMonth === Infinity ? null : plan.dmsPerMonth },
+      plan: { id: engine.planId(s), name: plan.name, until: s.planUntil || null, liveFlows: plan.liveFlows === Infinity ? null : plan.liveFlows, dmsPerMonth: plan.dmsPerMonth === Infinity ? null : plan.dmsPerMonth },
       usage: { dmsThisMonth: engine.dmsThisMonth(), liveFlows: store.flows.all().filter(f => f.enabled).length },
     });
   });
@@ -129,4 +130,4 @@ function userWs(req) {
   return u && !u.disabled ? { ws: u.ws, uid } : null;
 }
 
-module.exports = { mount, userWs, firebaseReady, FIREBASE };
+module.exports = { mount, userWs, firebaseReady, FIREBASE, ownerEmails };

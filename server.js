@@ -141,6 +141,7 @@ app.post('/api/auth/login', (req, res) => {
 });
 app.post('/api/auth/logout', (_req, res) => { res.clearCookie('fdm'); res.clearCookie('fdu'); res.json({ ok: true }); });
 accounts.mount(app, { secret });
+require('./billing').mount(app, { auth });
 
 // ===================== Overview / analytics =====================
 app.get('/api/overview', auth, (_req, res) => {

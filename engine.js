@@ -14,7 +14,14 @@ const PLANS = {
   pro: { name: 'Pro', liveFlows: Infinity, dmsPerMonth: 10000 },
   business: { name: 'Business', liveFlows: Infinity, dmsPerMonth: 50000 },
 };
-const planOf = () => PLANS[store.settings().plan] || PLANS.free;
+// A paid plan runs until planUntil (+3 days grace for a late renewal), then falls back to Free
+const GRACE = 3 * 864e5;
+function planId(s = store.settings()) {
+  const p = s.plan || 'free';
+  if (p !== 'owner' && p !== 'free' && s.planUntil && Date.parse(s.planUntil) + GRACE < Date.now()) return 'free';
+  return PLANS[p] ? p : 'free';
+}
+const planOf = () => PLANS[planId()];
 function dmsThisMonth() {
   const month = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7);
   return store.daily.all().filter(d => String(d.id).startsWith(month)).reduce((n, d) => n + (d.sent || 0), 0);
@@ -24,6 +31,7 @@ function wsForIg(igId) {
   igId = String(igId || '');
   for (const ws of store.workspaces()) {
     const s = store.ensureSettings(ws);
+    if (s.disabled) continue;
     if (s.ig && String(s.ig.userId || '') === igId && s.ig.token) return ws;
   }
   const m = store.main(), mine = String((m.ig && m.ig.userId) || process.env.IG_USER_ID || '');
@@ -400,7 +408,7 @@ function pauseCatchUp() {
   store.log('system', "Instagram's hourly limit reached. Missed comments will continue automatically in 30 min.");
 }
 // every workspace (timers) or just the current one (when a customer saves an automation)
-async function catchUpAll() { for (const ws of store.workspaces()) await store.runAs(ws, () => catchUp()).catch(() => {}); }
+async function catchUpAll() { for (const ws of store.workspaces()) if (!store.ensureSettings(ws).disabled) await store.runAs(ws, () => catchUp()).catch(() => {}); }
 async function catchUp({ flowId } = {}) {
   const ws = store.currentWs();
   if (catching.has(ws)) return { busy: true };
@@ -619,6 +627,7 @@ function wsForPage(pageId) {
   if (!pageId) return null;
   for (const ws of store.workspaces()) {
     const s = store.ensureSettings(ws);
+    if (s.disabled) continue;
     if (s.fb && String(s.fb.pageId || '') === pageId && s.fb.token) return ws;
   }
   return null;
@@ -651,6 +660,7 @@ function wsForWa(phoneId) {
   if (!phoneId) return null;
   for (const ws of store.workspaces()) {
     const s = store.ensureSettings(ws);
+    if (s.disabled) continue;
     if (s.wa && String(s.wa.phoneId || '') === phoneId && s.wa.token) return ws;
   }
   return null;
@@ -703,7 +713,7 @@ let ticking = false;
 async function tick() {
   if (ticking) return; ticking = true;
   try {
-    for (const ws of store.workspaces()) await store.runAs(ws, async () => {
+    for (const ws of store.workspaces()) if (!store.ensureSettings(ws).disabled) await store.runAs(ws, async () => {
       const due = store.jobs.all().filter(j => j.at <= Date.now());
       for (const j of due) {
         store.jobs.remove(j.id);
@@ -752,4 +762,4 @@ async function sendManual(c, text) {
   c.unread = 0; store.contacts.save(c);
 }
 
-module.exports = { PLANS, planOf, dmsThisMonth, catchUp, catchUpAll, handleWebhook, startFlow, sendBroadcast, audience, sendManual, inWindow, keywordHit, tick, bumpNodeClick, fill };
+module.exports = { PLANS, planId, planOf, dmsThisMonth, catchUp, catchUpAll, handleWebhook, startFlow, sendBroadcast, audience, sendManual, inWindow, keywordHit, tick, bumpNodeClick, fill };

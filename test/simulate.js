@@ -7,7 +7,7 @@ const vm = require('vm');
 
 const PORT = 3977, BASE = `http://localhost:${PORT}`;
 const dataDir = process.env.SIM_DATA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'flowdm-'));
-const env = { ...process.env, PORT, DRY_RUN: 'true', DATA_DIR: dataDir, IG_USER_ID: 'ME', IG_USERNAME: 'designwale', PUBLIC_URL: 'https://flowdm.test', IG_APP_SECRET: '', ADMIN_PASSWORD: '', MONGODB_URI: '' };
+const env = { ...process.env, PORT, DRY_RUN: 'true', DATA_DIR: dataDir, IG_USER_ID: 'ME', IG_USERNAME: 'designwale', PUBLIC_URL: 'https://flowdm.test', IG_APP_SECRET: '', ADMIN_PASSWORD: '', MONGODB_URI: '', RAZORPAY_KEY_ID: 'rzp_test_dry', RAZORPAY_KEY_SECRET: 'drysecret', RAZORPAY_WEBHOOK_SECRET: 'whsec' };
 const srv = spawn('node', [path.join(__dirname, '..', 'server.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
 let out = '';
 srv.stdout.on('data', d => { out += d; });
@@ -285,6 +285,37 @@ const payloadOf = (line, kind = 'B') => { const m = line.match(new RegExp(`"(${k
   await mkA(2); await mkA(3);
   const over = await mkA(4);
   check('Free plan: 4th live automation is blocked with upgrade message', over.status === 403 && over.body.upgrade === true);
+  // ---- Plans & payments (Razorpay, mocked) ----
+  const crypto2 = require('crypto'), sign = (k, d) => crypto2.createHmac('sha256', k).update(d).digest('hex');
+  check('billing: starts on Free with payments ready', (await as('A', 'GET', '/api/billing')).body.plan === 'free' && (await as('A', 'GET', '/api/billing')).body.ready === true);
+  check('billing: owner cannot subscribe', (await req('POST', '/api/billing/subscribe', { plan: 'pro' })).status === 400);
+  const subA = (await as('A', 'POST', '/api/billing/subscribe', { plan: 'pro' })).body;
+  check('billing: subscribe returns a Razorpay subscription', String(subA.subscriptionId).startsWith('sub_') && subA.key === 'rzp_test_dry');
+  check('billing: fake payment signature rejected', (await as('A', 'POST', '/api/billing/verify', { razorpay_payment_id: 'pay_1', razorpay_subscription_id: subA.subscriptionId, razorpay_signature: 'nope' })).status === 400);
+  const ver = await as('A', 'POST', '/api/billing/verify', { razorpay_payment_id: 'pay_1', razorpay_subscription_id: subA.subscriptionId, razorpay_signature: sign('drysecret', 'pay_1|' + subA.subscriptionId) });
+  check('billing: real payment → Pro right away', ver.status === 200 && (await as('A', 'GET', '/api/me')).body.plan.id === 'pro');
+  check('billing: Pro lifts the 3-automation limit', (await mkA(5)).status === 200);
+  const rzHook = async (event, sub, secret = 'whsec') => { const raw = JSON.stringify({ event, payload: { subscription: { entity: sub } } }); const r = await fetch(BASE + '/webhook/razorpay', { method: 'POST', headers: { 'content-type': 'application/json', 'x-razorpay-signature': sign(secret, raw) }, body: raw }); return r.status; };
+  const end = Math.floor(Date.now() / 1000) + 40 * 86400;
+  const subEnt = (status, extra = {}) => ({ id: subA.subscriptionId, status, current_end: end, paid_count: 2, notes: { ws: null, plan: 'pro' }, ...extra });
+  const adm = (await req('GET', '/api/admin/customers')).body;
+  const rowA = adm.customers.find(r => r.email === 'asha@gmail.com');
+  check('admin: owner sees customers with plan', rowA && rowA.plan === 'pro' && adm.totals.paid >= 1 && adm.totals.mrr >= 99);
+  check('admin: customers cannot open admin', (await as('A', 'GET', '/api/admin/customers')).status === 403);
+  check('razorpay webhook: bad signature rejected', (await rzHook('subscription.charged', subEnt('active'), 'wrong')) === 400);
+  const sA = subEnt('active'); sA.notes.ws = rowA.ws;
+  check('razorpay webhook: renewal sets the next paid date', (await rzHook('subscription.charged', sA)) === 200 && await sleep(100) === undefined && Math.abs(Date.parse((await as('A', 'GET', '/api/billing')).body.planUntil) - end * 1000) < 2000);
+  check('razorpay webhook: other subscriptions ignored', (await rzHook('subscription.halted', { ...sA, id: 'sub_other' })) === 200 && (await as('A', 'GET', '/api/billing')).body.status === 'active');
+  check('billing: cancel keeps the plan until the end', (await as('A', 'POST', '/api/billing/cancel')).status === 200 && (await as('A', 'GET', '/api/billing')).body.cancelAtEnd === true && (await as('A', 'GET', '/api/me')).body.plan.id === 'pro');
+  const rowB = (await req('GET', '/api/admin/customers')).body.customers.find(r => r.phone === '+919999999999');
+  check('admin: manual upgrade to Business', (await req('POST', `/api/admin/customers/${rowB.uid}`, { plan: 'business', planUntil: '2099-01-31' })).status === 200 && (await as('B', 'GET', '/api/me')).body.plan.id === 'business');
+  await req('POST', `/api/admin/customers/${rowB.uid}`, { planUntil: '2020-01-31' });
+  check('plan past its paid date falls back to Free', (await as('B', 'GET', '/api/me')).body.plan.id === 'free');
+  await req('POST', `/api/admin/customers/${rowB.uid}`, { disabled: true });
+  check('admin: turned-off customer is logged out', (await as('B', 'GET', '/api/me')).status === 401);
+  await req('POST', `/api/admin/customers/${rowB.uid}`, { disabled: false });
+  check('admin: turn back on', (await as('B', 'GET', '/api/me')).status === 200);
+  check('admin: save owner Google email', (await req('POST', '/api/admin/owner-emails', { emails: 'owner@example.com, bad' })).body.ownerEmails === 'owner@example.com');
   check('customer: logout ends the session', (await as('A', 'POST', '/api/auth/logout')).status === 200);
 
   // ---- Ref links & QR codes ----
